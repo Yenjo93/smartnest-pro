@@ -22,6 +22,7 @@ import {
   mdiDotsHorizontal,
   mdiLockOutline,
   mdiExitToApp,
+  mdiHomeImportOutline,
 } from "@mdi/js";
 import type { Ctx, SheetSpec } from "./ctx";
 import type { Hass, Palette, PanelInfo, ProConfig } from "./types";
@@ -31,7 +32,7 @@ import "./ui/onboarding";
 import { resolveLang, translator } from "./i18n";
 import { areas, nameOf, powerKw, roomInfo, setNameOverrides } from "./ha";
 import { installFonts, shared, tokens } from "./styles";
-import { generalSettings } from "./settings";
+import { generalSettings, isHomePanel, toggleHomePanel } from "./settings";
 import { textField } from "./ui/fields";
 import { icon } from "./ui/icon";
 import { entitySheet } from "./popups/entity-popup";
@@ -312,6 +313,7 @@ export class SmartNestProPanel extends LitElement {
             this.sheet = undefined;
             this.setKiosk(false);
           }}><span>${icon(mdiExitToApp, 26)}</span>${cc.t("exit_kiosk")}</button>
+          <button @click=${() => toggleHomePanel(cc)}><span>${icon(mdiHomeImportOutline, 26)}</span>${cc.t(isHomePanel(cc) ? "home_panel_off" : "home_panel_on")}</button>
         </div>`,
       };
     if (!pin) return menu();
@@ -497,16 +499,19 @@ export class SmartNestProPanel extends LitElement {
     const risky=actionNeedsConfirmation(domain,service,data,this.live?.experience?.critical_entities??[]);
     if (risky && !window.confirm(ar ? 'تأكيد تنفيذ أمر أمان حساس؟' : 'Confirm this sensitive security action?')) return Promise.resolve();
     const work = (async () => {
-      this.actionState = ar ? 'جاري تنفيذ الأمر…' : 'Executing…'; this.failedAction = undefined;
+      // Quiet when it works: the device itself changes on screen. Only a slow, failed or unconfirmed action says so.
+      this.failedAction = undefined;
+      const slow = window.setTimeout(() => (this.actionState = ar ? 'جاري تنفيذ الأمر…' : 'Executing…'), 1500);
       try {
         this.assertMutationAllowed();
         const result = await this.hass!.callWS<{success:boolean;confirmation?:string;unconfirmed_entities?:string[]}>({ type: 'smartnest_pro/action', domain, service, data });
+        clearTimeout(slow);
         this.failedAction=undefined;
-        if(result.confirmation==='confirmed'){this.actionState='';this.toast(ar?'تأكدت حالة الجهاز من Home Assistant.':'Device state confirmed by Home Assistant.');}
-        else if(result.confirmation==='unconfirmed'){this.actionState=ar?'قُبل الأمر، لكن حالة بعض الأجهزة لم تتأكد بعد. راجعها قبل تكرار الأمر.':'Command accepted, but some device states are unconfirmed. Check before retrying.';}
-        else {this.actionState='';this.toast(ar?'قُبل الطلب. نتيجة التنفيذ غير متاحة لهذا النوع من الأوامر.':'Request accepted. This action has no verifiable state result.');}
+        if(result.confirmation==='unconfirmed'){this.actionState=ar?'قُبل الأمر، لكن حالة بعض الأجهزة لم تتأكد بعد. راجعها قبل تكرار الأمر.':'Command accepted, but some device states are unconfirmed. Check before retrying.';}
+        else this.actionState='';
         return result;
       } catch (error) {
+        clearTimeout(slow);
         this.actionState = ar ? 'تعذّر تنفيذ الأمر. تحقّق من اتصال الجهاز وصلاحياتك.' : 'Action failed. Check the device connection and your permissions.';
         this.failedAction = () => this.runAction(domain, service, data);
         // Existing components often fire without awaiting; keep failures visible without unhandled promises.

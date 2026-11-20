@@ -40,6 +40,8 @@ export interface Hass {
   callService(domain: string, service: string, data?: Record<string, any>): Promise<any>;
   callWS<T = any>(msg: Record<string, any>): Promise<T>;
   fetchWithAuth(path: string, init?: RequestInit): Promise<Response>;
+  /** This account's frontend settings; default_panel is the page Home Assistant opens on. */
+  userData?: { default_panel?: string };
   connection: {
     connected?: boolean;
     addEventListener?(event: "ready" | "disconnected" | "reconnect-error", handler: (...args: any[]) => void): void;

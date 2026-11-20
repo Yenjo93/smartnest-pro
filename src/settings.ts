@@ -5,6 +5,28 @@ import { areas, NODE_DOMAINS, entitiesIn } from "./ha";
 import { entityField, entityOptions, multiField, selectField, textField } from "./ui/fields";
 import { doorSheet } from "./popups/door-view";
 
+const PANEL_PATH = "smartnest-pro";
+
+export const isHomePanel = (c: Ctx) => c.hass.userData?.default_panel === PANEL_PATH;
+
+/**
+ * Makes SmartNest the page Home Assistant opens on for this account, or goes back to HA's own. HA's Dashboards list
+ * only offers Lovelace dashboards, so a custom panel has to set the account's default_panel itself. The other
+ * settings stored next to it are kept.
+ */
+export async function toggleHomePanel(c: Ctx) {
+  try {
+    const { value } = await c.hass.callWS<{ value?: Record<string, unknown> | null }>({ type: "frontend/get_user_data", key: "core" });
+    const next = { ...(value ?? {}) };
+    if (isHomePanel(c)) delete next.default_panel;
+    else next.default_panel = PANEL_PATH;
+    await c.hass.callWS({ type: "frontend/set_user_data", key: "core", value: next });
+    c.toast(c.t("saved"));
+  } catch {
+    c.toast(c.t("save_failed"));
+  }
+}
+
 export function energySettings(ctx: Ctx) {
   ctx.showSheet({
     title: ctx.t("energy_usage"),
@@ -169,6 +191,9 @@ export function generalSettings(ctx: Ctx) {
           ${c.t("kiosk_on_device")}
         </label>
         <p style="margin:0;font-size:13px;color:var(--sn-text-dim)">${c.t(s.kiosk_pin ? "kiosk_hint" : "kiosk_need_pin")}</p>
+        <h4>${c.t("home_panel")}</h4>
+        <button style="justify-self:start;height:40px;padding:0 18px;border-radius:999px;border:1px solid var(--sn-glass-border);background:rgba(255,255,255,0.08);color:var(--sn-text);font:inherit;font-size:14px;cursor:pointer" @click=${() => toggleHomePanel(c)}>${c.t(isHomePanel(c) ? "home_panel_off" : "home_panel_on")}</button>
+        <p style="margin:0;font-size:13px;color:var(--sn-text-dim)">${c.t("home_panel_hint")}</p>
         <h4>${c.t("display")}</h4>
         <label class="check">
           <input type="checkbox" .checked=${s.reduce_effects} @change=${(e: Event) =>
