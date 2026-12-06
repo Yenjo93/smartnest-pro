@@ -367,6 +367,8 @@ function statistics() {
 async function callWS(msg: Record<string, any>): Promise<any> {
   if(!mockOnline)throw new Error('Mock connection is offline');
   switch (msg.type) {
+    case "assist_pipeline/pipeline/list":
+      return { pipelines: [{ id: "p1", name: "Home Assistant" }, { id: "p2", name: "Claude" }], preferred_pipeline: "p1" };
     case "config/auth/list":return [{id:'u1',name:'Demo admin',is_active:true}];
     case "smartnest_pro/access/get":
       return { restricted: params.has('guest'), areas: params.has('guest') ? ['main_hall'] : [], entities: [], guest_expired: params.has('expired_guest'),child_mode:params.has('child') };
@@ -421,6 +423,15 @@ export function makeHass(onChange: (h: Hass) => void, role: "admin" | "user" = "
     removeEventListener:(event,listener)=>{mockConnectionEvents.get(event)?.delete(listener);},
     subscribeMessage:async(cb,msg)=>{
       if(msg.type==='smartnest_pro/license/subscribe'){cb({valid:!params.has('unlicensed'),reason:params.has('unlicensed')?'invalid':'active'} as any);return()=>{};}
+      if(msg.type==='assist_pipeline/run'){
+        // Voice demo: a fixed sentence for the microphone, an echo for typed text, no spoken answer.
+        const ev=(type:string,data:any={},ms=0)=>setTimeout(()=>(cb as any)({type,data}),ms);
+        const reply={intent_output:{conversation_id:'demo',continue_conversation:false,response:{speech:{plain:{speech:params.get('lang')==='ar'?'تمام، ولّعت ضو المطبخ [ضحكة]':'Done, the kitchen light is on.'}}}}};
+        if(msg.start_stage==='stt'){ev('run-start',{runner_data:{stt_binary_handler_id:1}});ev('stt-vad-start',{},1200);ev('stt-vad-end',{},2600);ev('stt-end',{stt_output:{text:params.get('lang')==='ar'?'ولعي ضو المطبخ':'Turn on the kitchen light'}},2800);ev('intent-end',reply,3600);ev('run-end',{},3650);}
+        else if(msg.start_stage==='intent'){ev('run-start',{runner_data:{stt_binary_handler_id:null}});ev('intent-end',{...reply,intent_output:{...reply.intent_output,response:{speech:{plain:{speech:(params.get('lang')==='ar'?'سمعتك: ':'You said: ')+msg.input.text+'؟'}}}}},700);ev('run-end',{},750);}
+        else{ev('run-start',{});ev('run-end',{},300);}
+        return()=>{};
+      }
       if(msg.type==='smartnest_pro/config/subscribe')configSubs.add(cb);return()=>{configSubs.delete(cb);};
     }
   };

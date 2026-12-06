@@ -121,6 +121,10 @@ export interface ProConfig {
     /** The people who count for "everyone left" (robot cleaning, indoor camera alerts). Empty means every person
      * entity, which includes tablets and phones that are always "home". */
     family?: string[];
+    /** The microphone button in the top bar; off unless true. */
+    voice_button?: boolean;
+    /** The Assist pipeline the microphone button talks to; empty means Home Assistant's preferred one. */
+    voice_pipeline?: string;
   };
   hero: { image?: string; pins: Pin[] };
   home: {

@@ -33,6 +33,8 @@ export interface Ctx {
   phone: boolean;
   isAdmin: boolean;
   childMode?: boolean;
+  /** Access limited to some rooms or devices: a guest or a restricted account. */
+  restricted?: boolean;
   /** Focus the entity on the plan without executing a device command. */
   focusEntity?(entityId: string): void;
   editing: boolean;

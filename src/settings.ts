@@ -4,6 +4,7 @@ import type { Ctx } from "./ctx";
 import { areas, NODE_DOMAINS, entitiesIn } from "./ha";
 import { entityField, entityOptions, multiField, selectField, textField } from "./ui/fields";
 import { doorActions, doorSheet } from "./popups/door-view";
+import "./ui/voice";
 
 const PANEL_PATH = "smartnest-pro";
 
@@ -207,6 +208,10 @@ export function generalSettings(ctx: Ctx) {
           )}
           <p style="margin:0;font-size:13px;color:var(--sn-text-dim)">${c.t("family_hint")}</p>
           <button style="justify-self:start;height:40px;padding:0 18px;border-radius:999px;border:1px solid var(--sn-glass-border);background:rgba(255,255,255,0.08);color:var(--sn-text);font:inherit;font-size:14px;cursor:pointer" @click=${() => c.showSheet({ ...doorSheet(c), back: undefined })}>${c.t("door_test")}</button>
+        </details>
+        <details class="sec">
+          <summary>${c.rtl ? "المساعد الصوتي" : "Voice assistant"}</summary>
+          <sn-voice-settings .ctx=${c}></sn-voice-settings>
         </details>
         <details class="sec">
           <summary>${c.t("kiosk_mode")}</summary>

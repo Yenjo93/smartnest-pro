@@ -24,6 +24,7 @@ import {
   mdiLockOutline,
   mdiExitToApp,
   mdiHomeImportOutline,
+  mdiMicrophone,
 } from "@mdi/js";
 import type { Ctx, SheetSpec } from "./ctx";
 import type { Hass, Palette, PanelInfo, ProConfig } from "./types";
@@ -36,6 +37,7 @@ import { installFonts, shared, tokens } from "./styles";
 import { generalSettings, isHomePanel, toggleHomePanel } from "./settings";
 import { textField } from "./ui/fields";
 import { icon } from "./ui/icon";
+import { openVoice, voiceButtonShown } from "./ui/voice";
 import { entitySheet } from "./popups/entity-popup";
 import { doorSheet } from "./popups/door-view";
 import { armChime, playChime } from "./ui/chime";
@@ -598,6 +600,7 @@ export class SmartNestProPanel extends LitElement {
       isAdmin: !!this.hass!.user?.is_admin && (!this.kiosk || this.unlocked) && !this.previewConfig,
       editing: !!this.draft,
       childMode: !!this.accessScope?.child_mode,
+      restricted: !!this.accessScope?.restricted || !!this.accessScope?.guest_until,
       focusEntity: (id)=>this.focusEntity(id),
       restoreLayout: (next)=>this.restoreLayout(next),
       previewLayout: (next)=>{if(!this.hass?.user?.is_admin||this.draft||this.connectionLost){this.toast(lang==='ar'?'احفظ أو ألغِ التعديل الحالي قبل معاينة نسخة أخرى.':'Save or cancel current edits before previewing another design.');return;}const safe=clone(next);safe.access=this.config?.access;safe.settings.kiosk_pin=this.config?.settings.kiosk_pin;this.sheet=undefined;this.previewConfig=safe;},
@@ -793,13 +796,14 @@ export class SmartNestProPanel extends LitElement {
     </button>`;
   }
 
-  private ecoChip(c: Ctx) {
+  /** compact: the phone's top bar with the microphone button, where only the number fits next to the leaf. */
+  private ecoChip(c: Ctx, compact = false) {
     const id = c.config.home.solar_power;
     if (!id) return nothing;
     const kw = powerKw(this.hass!.states[id]);
     if (kw === undefined) return nothing;
     return html`<span class="eco ${kw > 0.05 ? "lit" : ""}"
-      ><span class="leaf">${icon(mdiLeaf, 16)}</span>${c.t("eco_solar", { kw: kw.toFixed(1) })}</span
+      ><span class="leaf">${icon(mdiLeaf, 16)}</span>${compact ? `${kw.toFixed(1)} ${c.rtl ? "ك.واط" : "kW"}` : c.t("eco_solar", { kw: kw.toFixed(1) })}</span
     >`;
   }
 
@@ -840,6 +844,13 @@ export class SmartNestProPanel extends LitElement {
           </div>`
         : nothing}
     </div>`;
+  }
+
+  /** Talk to Home Assistant's Assist: the app's own voice screen, or SmartNest's in a browser. */
+  private micButton(c: Ctx) {
+    if (!voiceButtonShown(c) || c.editing) return nothing;
+    const label = c.rtl ? "احكي مع البيت" : "Talk to your home";
+    return html`<button class="round mic" aria-label=${label} title=${label} @click=${() => openVoice(c)}>${icon(mdiMicrophone, 18)}</button>`;
   }
 
   private lockButton(c: Ctx) {
@@ -1092,7 +1103,7 @@ export class SmartNestProPanel extends LitElement {
                 ? html`<button class="round" aria-label=${c.t("open_menu")} @click=${() =>
                     this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }))}>${icon(mdiMenu)}</button>`
                 : nothing}
-              ${this.greeting(c)} ${this.weatherChip(c)} ${this.ecoChip(c)}<button class="round" aria-label=${c.rtl ? "مركز البيت" : "Home Center"} @click=${() => this.openCenter(c)}>${icon(mdiHomeOutline,18)}</button>
+              ${this.greeting(c)} ${this.weatherChip(c)} ${this.ecoChip(c, voiceButtonShown(c))}<button class="round" aria-label=${c.rtl ? "مركز البيت" : "Home Center"} @click=${() => this.openCenter(c)}>${icon(mdiHomeOutline,18)}</button>${this.micButton(c)}
               ${this.kiosk ? html`<span class="spacer"></span>${this.lockButton(c)}` : nothing}
             </header>
             <main>${this.animated(page)}</main>
@@ -1109,7 +1120,7 @@ export class SmartNestProPanel extends LitElement {
             <header class="top">
               ${this.search(c)} ${this.weatherChip(c)} ${this.ecoChip(c)}
               <span class="spacer"></span>
-              ${this.editControls(c)}
+              ${this.micButton(c)} ${this.editControls(c)}
             </header>
             <nav class="rail glass">
               <div class="rail-scroll">
