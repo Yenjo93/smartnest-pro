@@ -144,90 +144,116 @@ export function generalSettings(ctx: Ctx) {
     render: (c) => {
       const s = c.config.settings;
       return html`
-        ${textField(c.t("home_name"), s.home_name, (v) => c.update((d) => (d.settings.home_name = v)))}
-        ${selectField(c.t("language"), s.language, [["auto", c.t("lang_auto")], ["en", "English"], ["ar", "العربية"]], (v) =>
-          c.update((d) => (d.settings.language = v as typeof s.language)),
-        )}
-        ${selectField(c.t("theme"), s.theme, [["auto", c.t("theme_auto")], ["light", c.t("theme_light")], ["dark", c.t("theme_dark")], ["purple", c.t("theme_purple")]], (v) =>
-          c.update((d) => (d.settings.theme = v as typeof s.theme)),
-        )}
-        ${selectField(c.t("default_room"), s.default_room ?? "", [["", c.t("none")], ...areas(c.hass).map((a) => [a.area_id, a.name] as [string, string])], (v) =>
-          c.update((d) => (d.settings.default_room = v || undefined)),
-        )}
-        ${entityField(c, c.t("weather"), c.config.home.weather, entityOptions(c, ["weather"]), (v) => c.update((d) => (d.home.weather = v)))}
-        <h4>${c.t("energy_usage")}</h4>
-        ${entityField(c, c.t("energy_meter"), c.config.home.energy, entityOptions(c, ["sensor"], ["energy"]), (v) => c.update((d) => (d.home.energy = v)))}
-        ${entityField(c, c.t("solar_power"), c.config.home.solar_power, entityOptions(c, ["sensor"], ["power"]), (v) =>
-          c.update((d) => (d.home.solar_power = v)),
-        )}
-        ${entityField(c, c.t("solar_energy"), c.config.home.solar_energy, entityOptions(c, ["sensor"], ["energy"]), (v) =>
-          c.update((d) => (d.home.solar_energy = v)),
-        )}
-        <h4>${c.t("floor_plan")}</h4>
-        ${multiField(c, c.t("hidden_devices"), c.config.plan.hidden, [], (v) => c.update((d) => (d.plan.hidden = v)))}
-        <h4>${c.t("front_door")}</h4>
-        ${entityField(c, c.t("doorbell"), c.config.door?.doorbell, entityOptions(c, ["binary_sensor", "event"]), (v) =>
-          c.update((d) => (d.door = { ...d.door, doorbell: v })),
-        )}
-        ${entityField(c, c.t("door_camera"), c.config.door?.camera, entityOptions(c, ["camera"]), (v) => c.update((d) => (d.door = { ...d.door, camera: v })))}
-        ${multiField(c, c.t("door_open"), doorActions(c), entityOptions(c, ["lock", "script", "button", "input_button", "switch"]), (v) =>
-          c.update((d) => (d.door = { ...d.door, opens: v, open: undefined })),
-        )}
-        <label class="check">
-          <input type="checkbox" .checked=${c.config.door?.chime !== false} @change=${(e: Event) =>
-            c.update((d) => (d.door = { ...d.door, chime: (e.target as HTMLInputElement).checked }))} />
-          ${c.t("door_chime")}
-        </label>
-        <label class="check">
-          <input type="checkbox" .checked=${c.config.door?.person_chime !== false} @change=${(e: Event) =>
-            c.update((d) => (d.door = { ...d.door, person_chime: (e.target as HTMLInputElement).checked }))} />
-          ${c.t("door_person_chime")}
-        </label>
-        <p style="margin:0;font-size:13px;color:var(--sn-text-dim)">${c.t("door_hint")}</p>
-        ${multiField(c, c.t("alert_phones"), c.config.door?.notify?.targets ?? [], phones(c), (v) =>
-          c.update((d) => (d.door = { ...d.door, notify: { ...d.door?.notify, targets: v } })),
-        )}
-        ${multiField(c, c.t("alert_cameras"), c.config.door?.notify?.cameras ?? [], entityOptions(c, ["camera"]), (v) =>
-          c.update((d) => (d.door = { ...d.door, notify: { ...d.door?.notify, cameras: v } })),
-        )}
-        <p style="margin:0;font-size:13px;color:var(--sn-text-dim)">${c.t("alert_hint")}</p>
-        <h4>${c.t("family")}</h4>
-        ${multiField(c, c.t("family_who"), c.config.settings.family ?? [], entityOptions(c, ["person"]), (v) =>
-          c.update((d) => (d.settings.family = v.length ? v : undefined)),
-        )}
-        <p style="margin:0;font-size:13px;color:var(--sn-text-dim)">${c.t("family_hint")}</p>
-        <button style="justify-self:start;height:40px;padding:0 18px;border-radius:999px;border:1px solid var(--sn-glass-border);background:rgba(255,255,255,0.08);color:var(--sn-text);font:inherit;font-size:14px;cursor:pointer" @click=${() => c.showSheet({ ...doorSheet(c), back: undefined })}>${c.t("door_test")}</button>
-        <h4>${c.t("kiosk_mode")}</h4>
-        <label class="field">
-          <span>${c.t("kiosk_pin")}</span>
-          <input
-            type="password"
-            inputmode="numeric"
-            autocomplete="off"
-            maxlength="8"
-            .value=${s.kiosk_pin ?? ""}
-            @input=${(e: Event) => {
-              const el = e.target as HTMLInputElement;
-              el.value = el.value.replace(/\D/g, "");
-            }}
-            @change=${(e: Event) => c.update((d) => (d.settings.kiosk_pin = (e.target as HTMLInputElement).value || undefined))}
-          />
-        </label>
-        <label class="check">
-          <input type="checkbox" .checked=${c.kiosk} ?disabled=${!s.kiosk_pin && !c.kiosk} @change=${(e: Event) =>
-            c.setKiosk((e.target as HTMLInputElement).checked)} />
-          ${c.t("kiosk_on_device")}
-        </label>
-        <p style="margin:0;font-size:13px;color:var(--sn-text-dim)">${c.t(s.kiosk_pin ? "kiosk_hint" : "kiosk_need_pin")}</p>
-        <h4>${c.t("home_panel")}</h4>
-        <button style="justify-self:start;height:40px;padding:0 18px;border-radius:999px;border:1px solid var(--sn-glass-border);background:rgba(255,255,255,0.08);color:var(--sn-text);font:inherit;font-size:14px;cursor:pointer" @click=${() => toggleHomePanel(c)}>${c.t(isHomePanel(c) ? "home_panel_off" : "home_panel_on")}</button>
-        <p style="margin:0;font-size:13px;color:var(--sn-text-dim)">${c.t("home_panel_hint")}</p>
-        <h4>${c.t("display")}</h4>
-        <label class="check">
-          <input type="checkbox" .checked=${s.reduce_effects} @change=${(e: Event) =>
-            c.update((d) => (d.settings.reduce_effects = (e.target as HTMLInputElement).checked))} />
-          ${c.t("reduce_effects")}
-        </label>
+        <details class="sec" open>
+          <summary>${c.t("general")}</summary>
+          ${textField(c.t("home_name"), s.home_name, (v) => c.update((d) => (d.settings.home_name = v)))}
+          ${selectField(c.t("language"), s.language, [["auto", c.t("lang_auto")], ["en", "English"], ["ar", "العربية"]], (v) =>
+            c.update((d) => (d.settings.language = v as typeof s.language)),
+          )}
+          ${selectField(c.t("theme"), s.theme, [["auto", c.t("theme_auto")], ["light", c.t("theme_light")], ["dark", c.t("theme_dark")], ["purple", c.t("theme_purple")]], (v) =>
+            c.update((d) => (d.settings.theme = v as typeof s.theme)),
+          )}
+          ${selectField(c.t("default_room"), s.default_room ?? "", [["", c.t("none")], ...areas(c.hass).map((a) => [a.area_id, a.name] as [string, string])], (v) =>
+            c.update((d) => (d.settings.default_room = v || undefined)),
+          )}
+          ${entityField(c, c.t("weather"), c.config.home.weather, entityOptions(c, ["weather"]), (v) => c.update((d) => (d.home.weather = v)))}
+        </details>
+        <details class="sec">
+          <summary>${c.t("energy_usage")}</summary>
+          ${entityField(c, c.t("energy_meter"), c.config.home.energy, entityOptions(c, ["sensor"], ["energy"]), (v) => c.update((d) => (d.home.energy = v)))}
+          ${entityField(c, c.t("solar_power"), c.config.home.solar_power, entityOptions(c, ["sensor"], ["power"]), (v) =>
+            c.update((d) => (d.home.solar_power = v)),
+          )}
+          ${entityField(c, c.t("solar_energy"), c.config.home.solar_energy, entityOptions(c, ["sensor"], ["energy"]), (v) =>
+            c.update((d) => (d.home.solar_energy = v)),
+          )}
+        </details>
+        <details class="sec">
+          <summary>${c.t("floor_plan")}</summary>
+          ${multiField(c, c.t("hidden_devices"), c.config.plan.hidden, [], (v) => c.update((d) => (d.plan.hidden = v)))}
+        </details>
+        <details class="sec">
+          <summary>${c.t("front_door")}</summary>
+          ${entityField(c, c.t("doorbell"), c.config.door?.doorbell, entityOptions(c, ["binary_sensor", "event"]), (v) =>
+            c.update((d) => (d.door = { ...d.door, doorbell: v })),
+          )}
+          ${entityField(c, c.t("door_camera"), c.config.door?.camera, entityOptions(c, ["camera"]), (v) => c.update((d) => (d.door = { ...d.door, camera: v })))}
+          ${multiField(c, c.t("door_open"), doorActions(c), entityOptions(c, ["lock", "script", "button", "input_button", "switch"]), (v) =>
+            c.update((d) => (d.door = { ...d.door, opens: v, open: undefined })),
+          )}
+          <label class="check">
+            <input type="checkbox" .checked=${c.config.door?.chime !== false} @change=${(e: Event) =>
+              c.update((d) => (d.door = { ...d.door, chime: (e.target as HTMLInputElement).checked }))} />
+            ${c.t("door_chime")}
+          </label>
+          <label class="check">
+            <input type="checkbox" .checked=${c.config.door?.person_chime !== false} @change=${(e: Event) =>
+              c.update((d) => (d.door = { ...d.door, person_chime: (e.target as HTMLInputElement).checked }))} />
+            ${c.t("door_person_chime")}
+          </label>
+          <p style="margin:0;font-size:13px;color:var(--sn-text-dim)">${c.t("door_hint")}</p>
+          ${multiField(c, c.t("alert_phones"), c.config.door?.notify?.targets ?? [], phones(c), (v) =>
+            c.update((d) => (d.door = { ...d.door, notify: { ...d.door?.notify, targets: v } })),
+          )}
+          ${multiField(c, c.t("alert_cameras"), c.config.door?.notify?.cameras ?? [], entityOptions(c, ["camera"]), (v) =>
+            c.update((d) => (d.door = { ...d.door, notify: { ...d.door?.notify, cameras: v } })),
+          )}
+          <p style="margin:0;font-size:13px;color:var(--sn-text-dim)">${c.t("alert_hint")}</p>
+        </details>
+        <details class="sec">
+          <summary>${c.t("family")}</summary>
+          ${multiField(c, c.t("family_who"), c.config.settings.family ?? [], entityOptions(c, ["person"]), (v) =>
+            c.update((d) => (d.settings.family = v.length ? v : undefined)),
+          )}
+          <p style="margin:0;font-size:13px;color:var(--sn-text-dim)">${c.t("family_hint")}</p>
+          <button style="justify-self:start;height:40px;padding:0 18px;border-radius:999px;border:1px solid var(--sn-glass-border);background:rgba(255,255,255,0.08);color:var(--sn-text);font:inherit;font-size:14px;cursor:pointer" @click=${() => c.showSheet({ ...doorSheet(c), back: undefined })}>${c.t("door_test")}</button>
+        </details>
+        <details class="sec">
+          <summary>${c.t("kiosk_mode")}</summary>
+          <label class="field">
+            <span>${c.t("kiosk_pin")}</span>
+            <input
+              type="password"
+              inputmode="numeric"
+              autocomplete="off"
+              maxlength="8"
+              .value=${s.kiosk_pin ?? ""}
+              @input=${(e: Event) => {
+                const el = e.target as HTMLInputElement;
+                el.value = el.value.replace(/\D/g, "");
+              }}
+              @change=${(e: Event) => c.update((d) => (d.settings.kiosk_pin = (e.target as HTMLInputElement).value || undefined))}
+            />
+          </label>
+          <label class="check">
+            <input type="checkbox" .checked=${c.kiosk} ?disabled=${!s.kiosk_pin && !c.kiosk} @change=${(e: Event) =>
+              c.setKiosk((e.target as HTMLInputElement).checked)} />
+            ${c.t("kiosk_on_device")}
+          </label>
+          <p style="margin:0;font-size:13px;color:var(--sn-text-dim)">${c.t(s.kiosk_pin ? "kiosk_hint" : "kiosk_need_pin")}</p>
+        </details>
+        <details class="sec">
+          <summary>${c.t("home_panel")}</summary>
+          <button style="justify-self:start;height:40px;padding:0 18px;border-radius:999px;border:1px solid var(--sn-glass-border);background:rgba(255,255,255,0.08);color:var(--sn-text);font:inherit;font-size:14px;cursor:pointer" @click=${() => toggleHomePanel(c)}>${c.t(isHomePanel(c) ? "home_panel_off" : "home_panel_on")}</button>
+          <p style="margin:0;font-size:13px;color:var(--sn-text-dim)">${c.t("home_panel_hint")}</p>
+        </details>
+        <details class="sec">
+          <summary>${c.t("display")}</summary>
+          <label class="check">
+            <input type="checkbox" .checked=${s.reduce_effects} @change=${(e: Event) =>
+              c.update((d) => (d.settings.reduce_effects = (e.target as HTMLInputElement).checked))} />
+            ${c.t("reduce_effects")}
+          </label>
+
+        </details>
+        <style>
+          details.sec { border-radius: 16px; background: rgba(255, 255, 255, 0.05); padding: 0 14px; margin-bottom: 10px; }
+          details.sec > summary { display: flex; align-items: center; min-height: 52px; font-size: 15px; cursor: pointer; list-style: none; }
+          details.sec > summary::after { content: "›"; margin-inline-start: auto; transition: transform 0.2s ease; opacity: 0.6; }
+          details.sec[open] > summary::after { transform: rotate(90deg); }
+          details.sec[open] { padding-bottom: 14px; }
+          details.sec > :not(summary) + * { margin-top: 10px; }
+        </style>
       `;
     },
   });

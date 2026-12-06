@@ -23,7 +23,7 @@ import {
 } from "@mdi/js";
 import { CATALOG, CATEGORIES, PICTURE_TYPES, item, itemName, pieceZ, type Category } from "./catalog";
 import { entityOptions, fieldStyles } from "../ui/fields";
-import { areas, nameOf } from "../ha";
+import { areas, entitiesIn, nameOf } from "../ha";
 import type { Ctx } from "../ctx";
 import type { PlanFloor, PlanPoint, PlanRoom } from "../types";
 import { shared } from "../styles";
@@ -31,6 +31,7 @@ import { icon } from "../ui/icon";
 import { newId } from "../config";
 import { duplicateRoom } from "./upgrade";
 import {
+  inside,
   DOOR_W,
   GRID,
   WALL_H,
@@ -323,7 +324,11 @@ export class SnPlanEditor extends LitElement {
           const type = this.placing;
           const x = this.snapValue(p.x, 0.05);
           const y = this.snapValue(p.y, 0.05);
-          this.edit((fl) => (fl.furniture = [...(fl.furniture ?? []), { id, type, x, y, rot: 0 }]));
+          // A smart piece links itself when its room has exactly one fitting device that nothing else uses yet.
+          const options = this.suggestions(floor, type, x, y);
+          const entity = options.length === 1 ? options[0] : undefined;
+          this.edit((fl) => (fl.furniture = [...(fl.furniture ?? []), { id, type, x, y, rot: 0, ...(entity ? { entity } : {}) }]));
+          if (entity) this.ctx.toast(this.text(`ربطتها بـ ${nameOf(this.ctx.hass, entity)}`, `Linked to ${nameOf(this.ctx.hass, entity)}`));
           this.selFurn = id;
           this.selectedFurnIds = [id];
           this.placing = undefined;
@@ -483,6 +488,16 @@ export class SnPlanEditor extends LitElement {
     this.edit((fl) => (fl.furniture = (fl.furniture ?? []).map((x) => (x.id === id && !isLocked(x) ? (fn(x), x) : x))));
   }
 
+  /** Devices for a smart piece: in the room it stands in, of a kind it can show, not linked to another piece yet. */
+  private suggestions(floor: PlanFloor | undefined, type: string, x: number, y: number, self?: string): string[] {
+    const domains = item(type)?.domains;
+    if (!floor || !domains?.length) return [];
+    const room = floor.rooms.find((r) => inside(roomPts(r), x, y));
+    if (!room?.area) return [];
+    const taken = new Set((floor.furniture ?? []).filter((f) => f.id !== self && f.entity).map((f) => f.entity));
+    return entitiesIn(this.ctx.hass, room.area).filter((id) => domains.includes(id.split(".")[0]) && !taken.has(id));
+  }
+
   private furniturePanel() {
     const { t, lang, hass } = this.ctx;
     const sel = this.floor?.furniture?.find((f) => f.id === this.selFurn);
@@ -526,6 +541,17 @@ export class SnPlanEditor extends LitElement {
                 ${opts.map((id) => html`<option value=${id} ?selected=${id === sel.entity}>${nameOf(hass, id)} · ${id}</option>`)}
               </select>
             </label>`
+          : nothing}
+        ${it?.domains && !sel.entity
+          ? (() => {
+              const picks = this.suggestions(this.floor, sel.type, sel.x, sel.y, sel.id).slice(0, 4);
+              return picks.length
+                ? html`<div class="suggest">
+                    <span>${this.text("مقترح بهالغرفة:", "In this room:")}</span>
+                    ${picks.map((id) => html`<button @click=${() => this.setFurn(sel.id, (f) => (f.entity = id))}>${nameOf(hass, id)}</button>`)}
+                  </div>`
+                : nothing;
+            })()
           : nothing}
         ${sel.entity && !hass.states[sel.entity] ? html`<p class="missing-link" role="status">${this.text("الجهاز المرتبط مش موجود. اختار جهاز بديل من القائمة؛ مكان القطعة وإعداداتها رح تضل محفوظة.", "The linked device is missing. Pick a replacement above; its position and settings stay intact.")}</p>` : nothing}
         ${PICTURE_TYPES.includes(sel.type)
@@ -918,6 +944,8 @@ export class SnPlanEditor extends LitElement {
       .furn-label { fill: var(--sn-text); font-size: 0.28px; text-anchor: middle; pointer-events: none; }
       .locked { opacity: .65; }
       .missing-link { flex-basis: 100%; color: var(--sn-warm, #ffad75); margin: 0; font-size: 12px; }
+      .suggest { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--sn-text-dim); }
+      .suggest button { height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--sn-accent); background: rgba(181, 220, 143, 0.15); color: var(--sn-text); font: inherit; font-size: 12px; cursor: pointer; }
       .measurement { stroke: var(--sn-accent); stroke-width: .06; stroke-dasharray: .15 .08; pointer-events: none; }
       .soft:disabled, .danger:disabled { opacity: .4; cursor: default; }
       .tool-measure .room, .tool-measure .furn { pointer-events: none; }
