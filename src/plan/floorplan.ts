@@ -270,7 +270,7 @@ export class SnFloorplan extends LitElement {
     scene.setFrontWallsHidden(this.hideFrontWalls);
     scene.setHeatmap(this.heatmap && !this.pick);
     const lives = this.lives(floor);
-    const alerts = this.pick ? [] : cameraAlerts(this.ctx.hass, floor);
+    const alerts = this.pick ? [] : cameraAlerts(this.ctx.hass, floor, this.ctx.config);
     const marks: Record<string, Mark> = {};
     for (const a of alerts) if (a.roomId) marks[a.roomId] = "alert";
     if (this.pick)
@@ -632,7 +632,7 @@ export class SnFloorplan extends LitElement {
                 ${icon(mdiLightningBolt, 13)}${w >= 1000 ? `${(w / 1000).toFixed(1)} kW` : `${Math.round(w)} W`}
               </button>`;
             })}
-            ${(this.pick ? [] : cameraAlerts(hass, floor)).map((a) => {
+            ${(this.pick ? [] : cameraAlerts(hass, floor, config)).map((a) => {
               const p = scene.project(a.x, a.y, 0.9);
               // Kept inside the plan: an outdoor camera often sits right at its edge.
               const left = Math.min(Math.max(p.left, 86), this.clientWidth - 86);

@@ -174,6 +174,9 @@ class Platform:
         self.events: list[dict] = []
         self.schedules: list[dict] = []
         self.preferences: dict[str, dict] = {}
+        # Who opened the front door and when the bell rang: its own short list, so busy days of light switches
+        # don't push it out of the activity log.
+        self.door_log: list[dict] = []
         self.cancels: dict[str, Any] = {}
         self.lock = asyncio.Lock()
         self._state_cancel = None
@@ -186,6 +189,7 @@ class Platform:
         self.integration_version = data.get("integration_version") if isinstance(data.get("integration_version"), str) else None
         self.events = data.get("events", [])[-200:]
         self.preferences = data.get("preferences", {}) if isinstance(data.get("preferences", {}), dict) else {}
+        self.door_log = [row for row in data.get("door_log", []) if isinstance(row, dict)][-50:]
         now = time.time()
         # Missed schedules are not replayed on startup: an old scene must not run unexpectedly.
         self.schedules = [row for row in data.get("schedules", []) if row.get("timestamp", 0) > now]
@@ -194,7 +198,25 @@ class Platform:
         await self._persist()
 
     async def _persist(self) -> None:
-        await self.store.async_save({"history": self.history[-10:], "events": self.events[-200:], "schedules": self.schedules, "preferences": self.preferences, "integration_version": self.integration_version})
+        await self.store.async_save({"history": self.history[-10:], "events": self.events[-200:], "schedules": self.schedules, "preferences": self.preferences, "integration_version": self.integration_version, "door_log": self.door_log[-50:]})
+
+    async def log_door(self, kind: str, user: str | None, entity: str) -> None:
+        """A door event: "open" (with who) or "ring". Keeps the last 50."""
+        async with self.lock:
+            self.door_log.append({"at": time.time(), "kind": kind, "user": user, "entity": entity})
+            self.door_log = self.door_log[-50:]
+            await self._persist()
+
+    async def door_history(self, limit: int = 30) -> list[dict]:
+        """Newest first, with people's names instead of user ids."""
+        rows = []
+        for row in reversed(self.door_log[-limit:]):
+            name = None
+            if row.get("user"):
+                person = await self.hass.auth.async_get_user(row["user"])
+                name = getattr(person, "name", None)
+            rows.append({"at": row["at"], "kind": row["kind"], "entity": row["entity"], "name": name})
+        return rows
 
     def get_preferences(self, user: Any) -> dict:
         from .const import DOMAIN
@@ -334,6 +356,15 @@ class Platform:
                 _LOGGER.warning("SmartNest action audit could not be saved")
             raise
         result = await confirm(self.hass, predicates)
+        # The command already went through: a door-log problem must not turn it into a failure and invite a retry.
+        try:
+            door = (state.get("config") or {}).get("door") or {}
+            opens = {e for e in door.get("opens") or [] if isinstance(e, str)} | ({door["open"]} if isinstance(door.get("open"), str) else set())
+            for eid in entities:
+                if eid in opens:
+                    await self.log_door("open", user.id, eid)
+        except Exception:
+            _LOGGER.warning("SmartNest door log could not be saved")
         # A mixed batch has only partial observability: do not claim every target was confirmed.
         if result["confirmation"] == "confirmed" and len(predicates) != len(entities):
             result["confirmation"] = "accepted"

@@ -354,6 +354,7 @@ async function callWS(msg: Record<string, any>): Promise<any> {
     case "smartnest_pro/preferences/save": demoPreferences = { ...demoPreferences, ...msg.preferences }; return { success: true };
     case "smartnest_pro/config/history": return { versions: demoVersions };
     case "smartnest_pro/activity/list": return { events: demoActivity };
+    case "smartnest_pro/door/log": return { events: [{ at: Date.now() / 1000 - 300, kind: "ring", entity: "binary_sensor.front_door", name: null }, { at: Date.now() / 1000 - 3600, kind: "open", entity: "script.unlock_door", name: "Omar" }] };
     case "smartnest_pro/schedule/list": return { schedules: demoSchedules };
     case "smartnest_pro/schedule/add": { const record = { id: crypto.randomUUID(), entity_id: msg.entity_id, at: msg.at, timestamp: Date.parse(msg.at) / 1000 }; demoSchedules.push(record); return record; }
     case "smartnest_pro/schedule/cancel": { const i = demoSchedules.findIndex(s => s.id === msg.id); if (i >= 0) demoSchedules.splice(i, 1); return { success: true }; }

@@ -14,6 +14,23 @@ export const shown = (ctx: Ctx, page: string, ids: string[]): string[] => {
   return hidden.length ? ids.filter((id) => !hidden.includes(id)) : ids;
 };
 
+/** A page's items in the order set in edit mode (dragged, or starred to the front); new ones keep their place after. */
+export const ordered = (ctx: Ctx, page: string, ids: string[]): string[] => {
+  const order = ctx.config.pages[page]?.order ?? [];
+  if (!order.length) return ids;
+  const rank = (id: string) => {
+    const i = order.indexOf(id);
+    return i < 0 ? order.length + ids.indexOf(id) : i;
+  };
+  return [...ids].sort((a, b) => rank(a) - rank(b));
+};
+
+export const setOrder = (ctx: Ctx, page: string, ids: string[]) =>
+  ctx.update((d) => {
+    const p = (d.pages[page] ??= {});
+    p.order = ids;
+  });
+
 const setHidden = (ctx: Ctx, page: string, fn: (list: string[]) => string[]) =>
   ctx.update((d) => {
     const p = (d.pages[page] ??= {});

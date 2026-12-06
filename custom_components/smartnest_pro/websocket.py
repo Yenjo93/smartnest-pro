@@ -63,7 +63,7 @@ def ws_license_subscribe(hass, connection, msg):
 
 @callback
 def async_register_commands(hass: HomeAssistant) -> None:
-    for command in (ws_access_get, ws_preferences_get, ws_preferences_save, ws_config_history, ws_action, ws_activity_list, ws_schedule_add, ws_schedule_list, ws_schedule_cancel):
+    for command in (ws_access_get, ws_preferences_get, ws_preferences_save, ws_config_history, ws_action, ws_activity_list, ws_schedule_add, ws_schedule_list, ws_schedule_cancel, ws_door_log):
         websocket_api.async_register_command(hass, command)
     websocket_api.async_register_command(hass, ws_license_status)
     websocket_api.async_register_command(hass, ws_license_subscribe)
@@ -240,6 +240,14 @@ async def ws_action(hass, connection, msg):
         connection.send_error(msg["id"], "action_failed", "The device did not complete the action")
     else:
         connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "smartnest_pro/door/log"})
+@websocket_api.async_response
+@require_license
+async def ws_door_log(hass, connection, msg):
+    """Who opened the front door and when the bell rang, newest first."""
+    connection.send_result(msg["id"], {"events": await hass.data[DOMAIN]["platform"].door_history()})
 
 
 @websocket_api.require_admin

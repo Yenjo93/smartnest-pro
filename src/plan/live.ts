@@ -104,7 +104,7 @@ export interface CameraAlert {
 }
 
 /** A sibling entity of a camera: Frigate's `binary_sensor.<cam>_person_occupancy`, `image.<cam>_person`. */
-function frigateSibling(hass: Hass, cam: string, domain: string, suffix: string): string | undefined {
+export function frigateSibling(hass: Hass, cam: string, domain: string, suffix: string): string | undefined {
   const base = cam.split(".")[1];
   const named = `${domain}.${base}${suffix}`;
   if (hass.states[named]) return named;
@@ -113,12 +113,18 @@ function frigateSibling(hass: Hass, cam: string, domain: string, suffix: string)
   return Object.values(hass.entities ?? {}).find((e) => e.device_id === dev && e.entity_id.startsWith(`${domain}.`) && e.entity_id.endsWith(suffix))?.entity_id;
 }
 
+/** Whether anyone from the family is home: the people picked in settings, else every person entity. */
+export function anyoneHome(hass: Hass, config: ProConfig): boolean {
+  const picked = config.settings.family?.length ? config.settings.family : Object.keys(hass.states).filter((id) => id.startsWith("person."));
+  return picked.some((id) => hass.states[id]?.state === "home");
+}
+
 /**
  * Cameras on this floor that see a person. Outdoor ones (outside every room) always count; indoor ones only
  * while nobody is home, so the family moving around doesn't light the house up red.
  */
-export function cameraAlerts(hass: Hass, floor: PlanFloor): CameraAlert[] {
-  const home = Object.keys(hass.states).some((id) => id.startsWith("person.") && hass.states[id].state === "home");
+export function cameraAlerts(hass: Hass, floor: PlanFloor, config: ProConfig): CameraAlert[] {
+  const home = anyoneHome(hass, config);
   const out: CameraAlert[] = [];
   for (const f of floor.furniture ?? []) {
     if (f.type !== "camera" || !f.entity) continue;

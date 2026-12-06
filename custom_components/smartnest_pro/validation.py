@@ -70,6 +70,34 @@ def validate_config(config: Any) -> None:
             fail("Invalid entity aliases")
         if any(not isinstance(value, str) or not value.strip() or len(value) > 60 for value in values):
             fail("Aliases must be up to eight non-empty strings of at most 60 characters")
+    family = config["settings"].get("family")
+    if family is not None:
+        strings(family, "family members")
+    for robot in config.get("robots", {}).values():
+        if not isinstance(robot, dict):
+            fail("Invalid robot settings")
+        rows = robot.get("schedules", [])
+        if not isinstance(rows, list) or len(rows) > 20:
+            fail("Invalid robot schedules")
+        for row in rows:
+            if not isinstance(row, dict) or row.get("trigger", "time") not in ("time", "away"):
+                fail("Invalid robot schedule")
+            if row.get("trigger", "time") == "time" and not (isinstance(row.get("time"), str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", row["time"])):
+                fail("Robot schedule needs a time like 09:30")
+            days = row.get("days", [])
+            if not isinstance(days, list) or any(type(d) is not int or not 0 <= d <= 6 for d in days):
+                fail("Invalid robot schedule days")
+            strings(row.get("rooms", []), "robot schedule rooms")
+            if row.get("repeat", 1) not in (1, 2, 3):
+                fail("Invalid robot schedule passes")
+    if "opens" in config.get("door", {}):
+        strings(config["door"]["opens"], "door open actions")
+    notify = config.get("door", {}).get("notify")
+    if notify is not None:
+        if not isinstance(notify, dict):
+            fail("Invalid phone alerts")
+        strings(notify.get("targets", []), "phone alert targets")
+        strings(notify.get("cameras", []), "phone alert cameras")
     experience = config.get("experience", {})
     if "critical_entities" in experience:
         strings(experience["critical_entities"], "critical entities")
@@ -134,6 +162,8 @@ def validate_config(config: Any) -> None:
             fail("Invalid page settings")
         if "hidden" in page:
             strings(page["hidden"], "hidden page devices")
+        if "order" in page:
+            strings(page["order"], "page order")
     if "plan" not in config:
         return
     plan = config["plan"]

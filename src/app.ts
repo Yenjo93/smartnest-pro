@@ -37,6 +37,8 @@ import { textField } from "./ui/fields";
 import { icon } from "./ui/icon";
 import { entitySheet } from "./popups/entity-popup";
 import { doorSheet } from "./popups/door-view";
+import { armChime, playChime } from "./ui/chime";
+import { frigateSibling } from "./plan/live";
 import { lightCaps } from "./ui/light-color";
 import { isNight, weatherEntity, weatherIcon } from "./ui/weather";
 
@@ -197,10 +199,15 @@ export class SmartNestProPanel extends LitElement {
     if (this.hass) void this.checkLicense();
     for (const ev of ["pointerdown", "keydown", "wheel"]) window.addEventListener(ev, this.idle, { capture: true, passive: true });
     this.idle();
+    armChime();
+    window.addEventListener("location-changed", this.urlWatch);
+    window.addEventListener("popstate", this.urlWatch);
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    window.removeEventListener("location-changed", this.urlWatch);
+    window.removeEventListener("popstate", this.urlWatch);
     for (const ev of ["pointerdown", "keydown", "wheel"]) window.removeEventListener(ev, this.idle, { capture: true });
     window.removeEventListener('sn-open-setup', this.setupRequest);
     window.removeEventListener('sn-open-energy',this.energyRequest);
@@ -234,6 +241,21 @@ export class SmartNestProPanel extends LitElement {
   private bellTimer?: number;
 
   /** A doorbell press opens the door camera on kiosk screens (the wall tablet), and closes it again after 90 s. */
+  /** Frigate sees someone at the door camera: one soft tone on kiosk screens, at most once a minute. */
+  private personSeen?: string;
+  private personAt = 0;
+  private checkDoorPerson() {
+    const door = this.config?.door;
+    const sensor = door?.camera && this.hass ? frigateSibling(this.hass, door.camera, "binary_sensor", "_person_occupancy") : undefined;
+    const now = sensor ? this.hass!.states[sensor]?.state ?? "" : "";
+    const prev = this.personSeen;
+    this.personSeen = now;
+    if (prev === undefined || prev === "on" || now !== "on" || !this.kiosk || door?.person_chime === false) return;
+    if (Date.now() - this.personAt < 60_000) return;
+    this.personAt = Date.now();
+    playChime("person");
+  }
+
   private checkDoorbell() {
     const id = this.config?.door?.doorbell;
     const s = id ? this.hass?.states[id] : undefined;
@@ -241,7 +263,9 @@ export class SmartNestProPanel extends LitElement {
     const now = !s || s.state === "unavailable" ? "" : id!.startsWith("event.") ? s.state : s.state === "on" ? s.last_changed : "";
     const prev = this.bellSeen;
     this.bellSeen = now;
+    this.checkDoorPerson();
     if (prev === undefined || !now || now === prev || !this.kiosk || !this.live) return;
+    if (this.config?.door?.chime !== false) playChime("bell");
     this.bellSheet = doorSheet(this.ctx());
     this.sheet = this.bellSheet;
     this.saver = false;
@@ -252,7 +276,22 @@ export class SmartNestProPanel extends LitElement {
     }, 90_000);
   }
 
+  /**
+   * A phone alert's button opens the dashboard with ?door=1: show the door view, then tidy the address. Checked on
+   * every render and on Home Assistant's own navigation, since the app is usually already open on SmartNest.
+   */
+  private urlWatch = () => this.openDoorFromUrl();
+  private openDoorFromUrl() {
+    if (!this.live || !this.hass) return;
+    const url = new URL(location.href);
+    if (url.searchParams.get("door") !== "1") return;
+    url.searchParams.delete("door");
+    history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+    this.sheet = doorSheet(this.ctx());
+  }
+
   protected updated(changed: Map<string, unknown>) {
+    this.openDoorFromUrl();
     if (changed.has("kiosk") || changed.has("accessScope") || changed.has("licenseValid") || (changed.has("hass") && !changed.get("hass"))) this.applySidebar();
   }
 

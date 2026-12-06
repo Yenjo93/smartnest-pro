@@ -70,6 +70,12 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
             await self.runtime.action(denied, 'light', 'turn_on', {'entity_id': 'light.kitchen'})
         self.assertEqual(len(self.calls), 1)
 
+    async def test_opening_the_door_is_logged_with_who(self):
+        self.config['door'] = {'opens': ['script.away']}
+        await self.runtime.action(self.owner, 'script', 'turn_on', {'entity_id': 'script.away'})
+        await self.runtime.action(self.owner, 'light', 'turn_on', {'entity_id': 'light.kitchen'})
+        self.assertEqual([(row['kind'], row['user'], row['entity']) for row in self.runtime.door_log], [('open', 'owner', 'script.away')])
+
     async def test_unsafe_actions_and_broad_targets_are_refused(self):
         for domain, service, data in [('homeassistant', 'stop', {'entity_id': 'light.kitchen'}), ('light', 'turn_on', {'area_id': 'kitchen'}), ('light', 'turn_on', {'entity_id': 'all'}), ('light', 'turn_on', {'entity_id': ['light.kitchen'], 'device_id': 'other'}), ('scene', 'turn_on', {'entity_id': 'light.kitchen'})]:
             with self.subTest(domain=domain, service=service, data=data), self.assertRaises(platform.ActionDenied):

@@ -116,6 +116,9 @@ export interface ProConfig {
     high_contrast?: boolean;
     /** Kiosk mode PIN: needed to edit or leave kiosk mode on a device that has it on. */
     kiosk_pin?: string;
+    /** The people who count for "everyone left" (robot cleaning, indoor camera alerts). Empty means every person
+     * entity, which includes tablets and phones that are always "home". */
+    family?: string[];
   };
   hero: { image?: string; pins: Pin[] };
   home: {
@@ -139,7 +142,7 @@ export interface ProConfig {
   /** Search terms in any language; keyed by entity ID. */
   aliases?: Record<string, string[]>;
   /** Per robot vacuum: which floor plan it cleans and each plan room's segment number in the robot's own map. */
-  robots?: Record<string, { floor?: string; segments: Record<string, number> }>;
+  robots?: Record<string, { floor?: string; segments: Record<string, number>; schedules?: RobotSchedule[] }>;
   /** The front door popup: a doorbell press opens the door camera live on kiosk screens, with Open. */
   door?: {
     /** binary_sensor (on while ringing) or event entity (a new event each press). */
@@ -149,9 +152,14 @@ export interface ProConfig {
     opens?: string[];
     /** Older single-action setting, still read. */
     open?: string;
+    /** Kiosk screens: "ding-dong" on a doorbell press, and a soft tone when someone is seen at the door. On unless false. */
+    chime?: boolean;
+    /** Phone alerts with a picture when one of these cameras sees a person (Frigate), sent by the server. */
+    notify?: { targets?: string[]; cameras?: string[] };
+    person_chime?: boolean;
   };
   /** Per page: items taken off it in edit mode (entity ids, or area ids on the Rooms page). */
-  pages: Record<string, { hidden?: string[] }>;
+  pages: Record<string, { hidden?: string[]; order?: string[] }>;
 }
 
 /**
@@ -247,4 +255,18 @@ export interface Plan {
   devices: Record<string, { floor: string; x: number; y: number }>;
   /** Devices taken off the plan. */
   hidden: string[];
+}
+
+/** A robot run the server starts by itself: at a time on chosen days, or once a day when the family has left. */
+export interface RobotSchedule {
+  id: string;
+  trigger: "time" | "away";
+  /** "21:30", the house's local time. */
+  time?: string;
+  /** 0 = Monday … 6 = Sunday; empty means every day. */
+  days?: number[];
+  /** Plan room ids; empty means the whole house. */
+  rooms?: string[];
+  repeat?: 1 | 2 | 3;
+  enabled?: boolean;
 }

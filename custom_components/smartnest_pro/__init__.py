@@ -32,6 +32,7 @@ from .const import (
 from .license_server import LICENSE_SERVICE_URL
 from .licensing import LicenseManager, CHECK_SECONDS
 from .platform import Platform
+from .home_watch import HomeWatch
 from .upload import SmartNestProUploadView
 from .websocket import async_register_commands
 
@@ -58,6 +59,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     version = str(integration.version)
     await platform.snapshot_version(version)
     platform.listen_states()
+    # Robot schedules, the doorbell log and phone camera alerts run on the server, with every screen closed.
+    # A problem here must never take the dashboard down with it.
+    try:
+        watch = HomeWatch(hass, platform)
+        watch.start()
+        entry.async_on_unload(watch.stop)
+    except Exception:
+        _LOGGER.exception("SmartNest schedules and alerts could not start; the dashboard still works")
     entry.async_on_unload(platform.unload)
     next_check = time.monotonic() + (CHECK_SECONDS if license_manager.valid else 300)
     last_status = license_manager.status()

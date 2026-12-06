@@ -1,6 +1,11 @@
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import {
+  mdiWeatherNight,
+  mdiDragVertical,
+  mdiStar,
+  mdiStarOutline,
   mdiDoorClosed,
   mdiDoorOpen,
   mdiGarage,
@@ -19,10 +24,11 @@ import { icon } from "../ui/icon";
 import { areaName, byDomain, nameOf, since } from "../ha";
 import { onHold, noMenu } from "../ui/hold";
 import { pageHead, pageStyles } from "./page";
-import { hiddenButton, hideable, shown } from "./hide";
+import { hiddenButton, hideable, ordered, setOrder, shown } from "./hide";
 import { subStream } from "../ui/stream";
 import "../ui/live-video";
 import { hasDoor } from "../popups/door-view";
+import "../ui/night-check";
 
 const OPENINGS = ["door", "window", "garage_door", "opening"];
 
@@ -82,14 +88,61 @@ export class SnSecurityPage extends LitElement {
   }
 
   /** Live on the camera's lighter stream when it has one; the popup opens the full one. */
-  private camera(id: string) {
-    const { hass } = this.ctx;
+  /** Camera order while one is being dragged in edit mode. */
+  @state() private dragOrder?: string[];
+
+  /**
+   * Edit mode: drag a camera by its handle to a new place; the tile under the finger marks the new spot. Saved
+   * into the edit draft on release. Listens on the window, not the handle: moving the tile in the page drops the
+   * handle's hold on the pointer, and the release would be lost.
+   */
+  private startDrag(e: PointerEvent, id: string, order: string[]) {
+    e.preventDefault();
+    e.stopPropagation();
+    const handle = window;
+    this.dragOrder = [...order];
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
+      const under = (this.renderRoot as ShadowRoot).elementFromPoint(ev.clientX, ev.clientY)?.closest("[data-cam]") as HTMLElement | null;
+      const target = under?.dataset.cam;
+      if (!target || target === id || !this.dragOrder) return;
+      const next = this.dragOrder.filter((x) => x !== id);
+      next.splice(next.indexOf(target) + (this.dragOrder.indexOf(target) > this.dragOrder.indexOf(id) ? 1 : 0), 0, id);
+      this.dragOrder = next;
+    };
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      if (this.dragOrder) setOrder(this.ctx, "security", this.dragOrder);
+      this.dragOrder = undefined;
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  }
+
+  private camera(id: string, order: string[]) {
+    const { hass, editing, t } = this.ctx;
     const pic = hass.states[id].attributes.entity_picture as string | undefined;
     const area = areaName(hass, id);
-    return html`<button class="glass cam" @click=${() => this.ctx.openEntity(id)}>
-      ${pic ? html`<sn-live-video fit="cover" .hass=${hass} .entity=${subStream(hass, id)}></sn-live-video>` : nothing}
-      <span class="cam-label">${nameOf(hass, id)}${area ? html`<small>${area}</small>` : nothing}</span>
-    </button>`;
+    const first = order[0] === id;
+    return html`<div class="cam-box ${this.dragOrder ? "dragging" : ""}" data-cam=${id}>
+      <button class="glass cam" @click=${() => this.ctx.openEntity(id)}>
+        ${pic ? html`<sn-live-video fit="cover" .hass=${hass} .entity=${subStream(hass, id)}></sn-live-video>` : nothing}
+        <span class="cam-label">${first && !editing ? html`${icon(mdiStar, 12)} ` : nothing}${nameOf(hass, id)}${area ? html`<small>${area}</small>` : nothing}</span>
+      </button>
+      ${editing
+        ? html`<button class="cam-tool drag" aria-label=${t("drag_to_move")} title=${t("drag_to_move")} @pointerdown=${(e: PointerEvent) => this.startDrag(e, id, order)}>
+              ${icon(mdiDragVertical, 18)}
+            </button>
+            <button class="cam-tool star ${first ? "on" : ""}" aria-label=${t("favorite_first")} title=${t("favorite_first")}
+              @click=${() => setOrder(this.ctx, "security", [id, ...order.filter((x) => x !== id)])}>
+              ${icon(first ? mdiStar : mdiStarOutline, 18)}
+            </button>`
+        : nothing}
+    </div>`;
   }
 
   render() {
@@ -98,7 +151,7 @@ export class SnSecurityPage extends LitElement {
     const alarms = sh(byDomain(hass, "alarm_control_panel"));
     const locks = sh(byDomain(hass, "lock"));
     const openings = sh(byDomain(hass, "binary_sensor").filter((id) => OPENINGS.includes(hass.states[id].attributes.device_class)));
-    const cams = sh(byDomain(hass, "camera"));
+    const cams = this.dragOrder ?? ordered(this.ctx, "security", sh(byDomain(hass, "camera")));
     const unlocked = locks.filter((id) => hass.states[id].state !== "locked");
     const open = openings.filter((id) => hass.states[id].state === "on");
     const any = alarms.length + locks.length + openings.length + cams.length + (hasDoor(this.ctx) ? 1 : 0);
@@ -111,7 +164,8 @@ export class SnSecurityPage extends LitElement {
         ],
         html`${unlocked.length
           ? html`<button class="action" @click=${() => hass.callService("lock", "lock", { entity_id: unlocked })}>${icon(mdiLock, 18)}${t("lock_all")}</button>`
-          : nothing}${hiddenButton(this.ctx, "security")}`,
+          : nothing}<button class="action" @click=${() =>
+            this.ctx.showSheet({ title: t("night_check"), icon: mdiWeatherNight, render: (c) => html`<sn-night-check .ctx=${c}></sn-night-check>` })}>${icon(mdiWeatherNight, 18)}${t("night_check")}</button>${hiddenButton(this.ctx, "security")}`,
       )}
       ${!any ? html`<div class="glass"><div class="empty">${t("not_configured")}</div></div>` : nothing}
       ${hasDoor(this.ctx)
@@ -124,7 +178,7 @@ export class SnSecurityPage extends LitElement {
         ? html`<div class="section">${t("doors_windows")}</div>
             <div class="grid" style="--min: 180px">${[...open, ...openings.filter((id) => !open.includes(id))].map((id) => hideable(this.ctx, "security", id, this.opening(id)))}</div>`
         : nothing}
-      ${cams.length ? html`<div class="section">${t("cameras")}</div><div class="grid" style="--min: 280px">${cams.map((id) => hideable(this.ctx, "security", id, this.camera(id)))}</div>` : nothing}
+      ${cams.length ? html`<div class="section">${t("cameras")}</div><div class="grid" style="--min: 280px">${repeat(cams, (id) => id, (id) => hideable(this.ctx, "security", id, this.camera(id, cams)))}</div>` : nothing}
     `;
   }
 
@@ -251,6 +305,40 @@ export class SnSecurityPage extends LitElement {
       .cam-label small {
         opacity: 0.7;
         font-size: 11px;
+      }
+      .cam-box {
+        position: relative;
+      }
+      .cam-box .cam {
+        width: 100%;
+      }
+      .cam-tool {
+        position: absolute;
+        top: 8px;
+        width: 36px;
+        height: 36px;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        border: 1px solid rgba(255, 255, 255, 0.3);
+        background: rgba(20, 18, 16, 0.6);
+        color: #fff;
+        cursor: pointer;
+        z-index: 2;
+      }
+      .cam-tool.drag {
+        inset-inline-start: 8px;
+        cursor: grab;
+        touch-action: none;
+      }
+      .cam-tool.star {
+        inset-inline-start: 50px;
+      }
+      .cam-tool.star.on {
+        color: #ffd27a;
+      }
+      .cam-box.dragging .cam {
+        transition: transform 0.2s ease;
       }
       .door-card {
         padding: 16px;

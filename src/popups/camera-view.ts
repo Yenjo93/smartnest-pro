@@ -5,7 +5,7 @@ import type { Ctx } from "../ctx";
 import { shared } from "../styles";
 import { areaName, byDomain, nameOf } from "../ha";
 import { icon } from "../ui/icon";
-import { shown } from "../pages/hide";
+import { ordered, shown } from "../pages/hide";
 import { snapshotUrl } from "../ui/stream";
 import "../ui/live-video";
 
@@ -58,7 +58,7 @@ export class SnCameraView extends LitElement {
   render() {
     const { hass, t, lang } = this.ctx;
     const id = this.cam;
-    const others = shown(this.ctx, "security", byDomain(hass, "camera"));
+    const others = ordered(this.ctx, "security", shown(this.ctx, "security", byDomain(hass, "camera")));
     const area = areaName(hass, id);
     return html`
       <div class="stage">

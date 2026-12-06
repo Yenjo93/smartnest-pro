@@ -7,6 +7,12 @@ import { doorActions, doorSheet } from "./popups/door-view";
 
 const PANEL_PATH = "smartnest-pro";
 
+/** The family's phones: Home Assistant app notify services ("notify.mobile_app_…"). */
+const phones = (c: Ctx): string[] =>
+  Object.keys((c.hass as unknown as { services?: Record<string, Record<string, unknown>> }).services?.notify ?? {})
+    .filter((s) => s.startsWith("mobile_app_"))
+    .map((s) => `notify.${s}`);
+
 export const isHomePanel = (c: Ctx) => c.hass.userData?.default_panel === PANEL_PATH;
 
 /**
@@ -167,7 +173,29 @@ export function generalSettings(ctx: Ctx) {
         ${multiField(c, c.t("door_open"), doorActions(c), entityOptions(c, ["lock", "script", "button", "input_button", "switch"]), (v) =>
           c.update((d) => (d.door = { ...d.door, opens: v, open: undefined })),
         )}
+        <label class="check">
+          <input type="checkbox" .checked=${c.config.door?.chime !== false} @change=${(e: Event) =>
+            c.update((d) => (d.door = { ...d.door, chime: (e.target as HTMLInputElement).checked }))} />
+          ${c.t("door_chime")}
+        </label>
+        <label class="check">
+          <input type="checkbox" .checked=${c.config.door?.person_chime !== false} @change=${(e: Event) =>
+            c.update((d) => (d.door = { ...d.door, person_chime: (e.target as HTMLInputElement).checked }))} />
+          ${c.t("door_person_chime")}
+        </label>
         <p style="margin:0;font-size:13px;color:var(--sn-text-dim)">${c.t("door_hint")}</p>
+        ${multiField(c, c.t("alert_phones"), c.config.door?.notify?.targets ?? [], phones(c), (v) =>
+          c.update((d) => (d.door = { ...d.door, notify: { ...d.door?.notify, targets: v } })),
+        )}
+        ${multiField(c, c.t("alert_cameras"), c.config.door?.notify?.cameras ?? [], entityOptions(c, ["camera"]), (v) =>
+          c.update((d) => (d.door = { ...d.door, notify: { ...d.door?.notify, cameras: v } })),
+        )}
+        <p style="margin:0;font-size:13px;color:var(--sn-text-dim)">${c.t("alert_hint")}</p>
+        <h4>${c.t("family")}</h4>
+        ${multiField(c, c.t("family_who"), c.config.settings.family ?? [], entityOptions(c, ["person"]), (v) =>
+          c.update((d) => (d.settings.family = v.length ? v : undefined)),
+        )}
+        <p style="margin:0;font-size:13px;color:var(--sn-text-dim)">${c.t("family_hint")}</p>
         <button style="justify-self:start;height:40px;padding:0 18px;border-radius:999px;border:1px solid var(--sn-glass-border);background:rgba(255,255,255,0.08);color:var(--sn-text);font:inherit;font-size:14px;cursor:pointer" @click=${() => c.showSheet({ ...doorSheet(c), back: undefined })}>${c.t("door_test")}</button>
         <h4>${c.t("kiosk_mode")}</h4>
         <label class="field">

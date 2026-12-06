@@ -18,7 +18,7 @@ export class SnRobotPage extends LitElement {
     return html`
       ${pageHead(t("robot"), [], hiddenButton(this.ctx, "robot"))}
       ${ids.length
-        ? html`<div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 620px))">
+        ? html`<div class="grid" style="grid-template-columns: minmax(0, 1fr)">
             ${ids.map((id) => hideable(this.ctx, "robot", id, html`<sn-robot-card .ctx=${this.ctx} .entity=${id}></sn-robot-card>`))}
           </div>`
         : html`<div class="glass"><div class="empty">${t("not_configured")}</div></div>`}

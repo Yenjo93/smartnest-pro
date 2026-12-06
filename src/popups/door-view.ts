@@ -1,8 +1,8 @@
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { mdiBellRing, mdiClose, mdiDoorOpen } from "@mdi/js";
+import { mdiBellRing, mdiBellRingOutline, mdiClose, mdiDoorOpen, mdiHistory } from "@mdi/js";
 import type { Ctx, SheetSpec } from "../ctx";
-import { domainOf, nameOf } from "../ha";
+import { domainOf, nameOf, since } from "../ha";
 import { shared } from "../styles";
 import { icon } from "../ui/icon";
 import { onHold, noMenu } from "../ui/hold";
@@ -43,6 +43,45 @@ export class SnDoorView extends LitElement {
   @property({ attribute: false }) ctx!: Ctx;
   /** A Close button: in the popup, not on the Security page card. */
   @property({ type: Boolean }) closable = false;
+  /** The door's recent history from the server: who opened it, when the bell rang. */
+  @state() private log?: { at: number; kind: "open" | "ring"; entity: string; name?: string | null }[];
+  private logTimer?: number;
+
+  connectedCallback() {
+    super.connectedCallback();
+    void this.loadLog();
+    this.logTimer = window.setInterval(() => void this.loadLog(), 30_000);
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    clearInterval(this.logTimer);
+  }
+
+  private async loadLog() {
+    try {
+      const res = await this.ctx.hass.callWS<{ events: NonNullable<SnDoorView["log"]> }>({ type: "smartnest_pro/door/log" });
+      this.log = res.events;
+    } catch {
+      this.log = undefined;
+    }
+  }
+
+  private history() {
+    const { t, lang, hass } = this.ctx;
+    if (!this.log?.length) return nothing;
+    return html`<details class="log">
+      <summary>${icon(mdiHistory, 16)}${t("door_log")}</summary>
+      ${this.log.slice(0, 10).map(
+        (row) => html`<div class="row">
+          ${icon(row.kind === "ring" ? mdiBellRingOutline : mdiDoorOpen, 16)}
+          <span>${row.kind === "ring" ? t("door_rang") : t("door_opened_by", { name: row.name ?? t("someone"), what: nameOf(hass, row.entity) })}</span>
+          <small>${since(new Date(row.at * 1000).toISOString(), lang)}</small>
+        </div>`,
+      )}
+    </details>`;
+  }
+
   /** Actions already fired this time: the button shows "Opening…". */
   @state() private opened = new Set<string>();
 
@@ -84,6 +123,7 @@ export class SnDoorView extends LitElement {
         })}
         ${this.closable ? html`<button class="close" @click=${() => this.ctx.closeSheet()}>${icon(mdiClose, 20)}${t("close")}</button>` : nothing}
       </div>
+      ${this.history()}
     `;
   }
 
@@ -116,6 +156,35 @@ export class SnDoorView extends LitElement {
         flex-wrap: wrap;
         gap: 12px;
         justify-content: center;
+      }
+      .log {
+        border-radius: 14px;
+        background: rgba(255, 255, 255, 0.05);
+        padding: 4px 12px;
+      }
+      .log summary {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 40px;
+        font-size: 13px;
+        color: var(--sn-text-dim);
+        cursor: pointer;
+      }
+      .log .row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 34px;
+        font-size: 13px;
+        border-top: 1px solid var(--sn-glass-border);
+      }
+      .log .row span {
+        flex: 1;
+      }
+      .log .row small {
+        color: var(--sn-text-dim);
+        white-space: nowrap;
       }
       .txt {
         display: grid;

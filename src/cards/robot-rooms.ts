@@ -12,6 +12,7 @@ import { fieldStyles } from "../ui/fields";
 import { domainOf, nameOf, siblings } from "../ha";
 import "../plan/floorplan";
 import { modeName, settingKind } from "./robot-words";
+import "./robot-schedule";
 
 type RobotRoom = { id: number; name: string; map?: string };
 
@@ -163,6 +164,7 @@ export class SnRobotRooms extends LitElement {
     const count = this.segments(floor).length;
 
     return html`<div class="box">
+      <div class="side-plan">
       <div class="head">
         <h4>${t("clean_rooms")}</h4>
         ${usePlan
@@ -196,18 +198,31 @@ export class SnRobotRooms extends LitElement {
               )}
             </div>`
           : html`<div class="hint">${isAdmin ? t("robot_rooms_hint") : t("not_configured")}</div>`}
+      </div>
 
-      ${this.settings(speeds)}
-
-      <button class="go" ?disabled=${!count} @click=${() => this.clean(floor)}>
-        ${icon(mdiPlay, 18)}${count ? t("clean_selected", { n: count }) : t("pick_rooms")}
-      </button>
+      <div class="side-ctl">
+        ${this.settings(speeds)}
+        <button class="go" ?disabled=${!count} @click=${() => this.clean(floor)}>
+          ${icon(mdiPlay, 18)}${count ? t("clean_selected", { n: count }) : t("pick_rooms")}
+        </button>
+        <sn-robot-schedule
+          .ctx=${this.ctx}
+          .entity=${this.entity}
+          .floor=${floor}
+          .rooms=${usePlan ? [...this.picked] : []}
+          .repeat=${this.repeat}
+        ></sn-robot-schedule>
+      </div>
     </div>`;
   }
 
   static styles = [
     shared,
     css`
+      :host {
+        display: block;
+        container-type: inline-size;
+      }
       .box {
         display: grid;
         gap: 12px;
@@ -215,6 +230,29 @@ export class SnRobotRooms extends LitElement {
         border-radius: 20px;
         background: rgba(0, 0, 0, 0.12);
         border: 1px solid var(--sn-glass-border);
+      }
+      .side-plan,
+      .side-ctl {
+        display: grid;
+        gap: 12px;
+        align-content: start;
+      }
+      /* The whole page is the robot's on a tablet or computer: a big plan to pick rooms on one side, the
+         settings and the Clean button on the other. On a phone they stack. */
+      @container (min-width: 820px) {
+        .box {
+          grid-template-columns: minmax(0, 1fr) 340px;
+          gap: 20px;
+          padding: 20px;
+        }
+        /* Fills what's left of the screen under the page title and the robot's top row, buttons included. */
+        .side-plan sn-floorplan {
+          height: max(360px, calc(100dvh - 440px));
+        }
+        .side-ctl .go {
+          height: 58px;
+          font-size: 16px;
+        }
       }
       .head {
         display: flex;

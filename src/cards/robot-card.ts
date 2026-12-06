@@ -85,10 +85,33 @@ export class SnRobotCard extends LitElement {
         border-radius: 99px;
         background: var(--sn-accent);
       }
+      :host {
+        container-type: inline-size;
+      }
       .robot {
         display: grid;
         gap: 18px;
         padding: 22px;
+      }
+      /* Full page on a tablet or computer: name, battery and the main buttons share the top row. */
+      @container (min-width: 820px) {
+        .robot {
+          grid-template-columns: minmax(0, 1fr) auto;
+          align-items: center;
+          column-gap: 24px;
+        }
+        .robot > :not(.top):not(.controls) {
+          grid-column: 1 / -1;
+        }
+        .controls {
+          flex-wrap: nowrap;
+        }
+        .ctl {
+          min-width: 150px;
+          flex: 0 0 auto;
+          padding: 0 20px;
+          white-space: nowrap;
+        }
       }
       .top {
         display: flex;
