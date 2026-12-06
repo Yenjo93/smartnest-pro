@@ -72,7 +72,9 @@ type LicenseStatus = { valid: boolean; reason: string };
 
 type Page = "home" | "rooms" | "climate" | "lights" | "robot" | "family" | "energy" | "security" | "media";
 /** Phone tab bar: these first, the rest under "More". */
-const PHONE_TABS: Page[] = ["home", "rooms", "climate", "lights"];
+/** Four places only: the plan, the rooms (lights, climate and media are views of it), security, and "more". */
+const ROOM_VIEWS: Page[] = ["rooms", "lights", "climate", "media"];
+const MAIN: Page[] = ["home", "rooms", "security"];
 const PHONE_MAX = 760;
 /** Kiosk mode is per screen: the wall tablet, not every phone and computer. */
 const KIOSK_KEY = "sn-kiosk";
@@ -896,7 +898,21 @@ export class SmartNestProPanel extends LitElement {
     return keyed(this.page, html`<div class="page" style="--dir: ${this.navDir}">${page}</div>`);
   }
 
+  private roomPage(c: Ctx) {
+    switch (this.page) {
+      case "lights":
+        return html`<sn-lights-page .ctx=${c}></sn-lights-page>`;
+      case "climate":
+        return html`<sn-climate-page .ctx=${c}></sn-climate-page>`;
+      case "media":
+        return html`<sn-media-page .ctx=${c}></sn-media-page>`;
+      default:
+        return html`<sn-rooms-page .ctx=${c}></sn-rooms-page>`;
+    }
+  }
+
   private renderPage(c: Ctx) {
+    if (ROOM_VIEWS.includes(this.page)) return html`${this.roomViews(c)}${this.roomPage(c)}`;
     switch (this.page) {
       case "rooms":
         return html`<sn-rooms-page .ctx=${c}></sn-rooms-page>`;
@@ -919,37 +935,59 @@ export class SmartNestProPanel extends LitElement {
     }
   }
 
-  private tabbar(c: Ctx) {
+  /**
+   * The navigation: Home, Rooms (also lit when a lights, climate or media view of it is open), Security, and More
+   * for the rest (robot, energy, family). Pages a screen can't use stay out, as before.
+   */
+  private navGroups(c: Ctx) {
     const items = this.navItems(c);
-    const tabs = items.filter((n) => PHONE_TABS.includes(n.page));
-    const rest = items.filter((n) => !PHONE_TABS.includes(n.page));
-    const inMore = rest.some((n) => n.page === this.page);
-    const count = tabs.length + (rest.length ? 1 : 0);
-    const at = inMore ? tabs.length : tabs.findIndex((n) => n.page === this.page);
+    const main = items.filter((n) => MAIN.includes(n.page));
+    const more = items.filter((n) => !MAIN.includes(n.page) && !ROOM_VIEWS.includes(n.page));
+    const current = ROOM_VIEWS.includes(this.page) ? "rooms" : more.some((n) => n.page === this.page) ? "more" : this.page;
+    return { main, more, current };
+  }
+
+  private openMore(c: Ctx, more: { page: Page; icon: string; label: string }[]) {
+    this.sheet = {
+      title: c.t("more"),
+      render: () => html`<div class="more-grid">
+        ${more.map(
+          (n) => html`<button class=${this.page === n.page ? "on" : ""} @click=${() => this.go(n.page)}>
+            <span>${icon(n.icon, 26)}</span>${n.label}
+          </button>`,
+        )}
+      </div>`,
+    };
+  }
+
+  /** Rooms, lights, climate and media are one place with four views: the chips on top switch between them. */
+  private roomViews(c: Ctx) {
+    const available = this.navItems(c).filter((n) => ROOM_VIEWS.includes(n.page));
+    if (available.length < 2) return nothing;
+    return html`<div class="room-views" role="tablist">
+      ${available.map(
+        (n) => html`<button role="tab" aria-selected=${this.page === n.page} class=${this.page === n.page ? "on" : ""} @click=${() => this.go(n.page)}>
+          ${icon(n.icon, 17)}${n.label}
+        </button>`,
+      )}
+    </div>`;
+  }
+
+  private tabbar(c: Ctx) {
+    const { main, more, current } = this.navGroups(c);
+    const count = main.length + (more.length ? 1 : 0);
+    const at = current === "more" ? main.length : main.findIndex((n) => n.page === current);
     return html`<nav class="tabbar glass">
       <span
         class="tab-ind"
         style="width: calc((100% - 16px) / ${count}); transform: translateX(${at * 100 * (c.rtl ? -1 : 1)}%); opacity: ${at < 0 ? 0 : 1}"
       ></span>
-      ${tabs.map(
-        (n) => html`<button class=${this.page === n.page ? "on" : ""} @click=${() => this.go(n.page)}>${icon(n.icon, 22)}<span>${n.label}</span></button>`,
+      ${main.map(
+        (n) => html`<button class=${current === n.page ? "on" : ""} @click=${() => this.go(n.page)}>${icon(n.icon, 22)}<span>${n.label}</span></button>`,
       )}
-      ${rest.length
-        ? html`<button
-            class=${inMore ? "on" : ""}
-            @click=${() =>
-              (this.sheet = {
-                title: c.t("more"),
-                render: () => html`<div class="more-grid">
-                  ${rest.map(
-                    (n) => html`<button class=${this.page === n.page ? "on" : ""} @click=${() => this.go(n.page)}>
-                      <span>${icon(n.icon, 26)}</span>${n.label}
-                    </button>`,
-                  )}
-                </div>`,
-              })}
-          >
-            ${icon(inMore ? rest.find((n) => n.page === this.page)!.icon : mdiDotsHorizontal, 22)}<span>${inMore ? rest.find((n) => n.page === this.page)!.label : c.t("more")}</span>
+      ${more.length
+        ? html`<button class=${current === "more" ? "on" : ""} @click=${() => this.openMore(c, more)}>
+            ${icon(mdiDotsHorizontal, 22)}<span>${c.t("more")}</span>
           </button>`
         : nothing}
     </nav>`;
@@ -1072,12 +1110,21 @@ export class SmartNestProPanel extends LitElement {
             </header>
             <nav class="rail glass">
               <div class="rail-scroll">
-                <span class="ind" style="transform: translateY(${this.navItems(c).findIndex((n) => n.page === this.page) * 58}px)"></span>
-                ${this.navItems(c).map(
-                  (n) => html`<button class=${this.page === n.page ? "on" : ""} aria-label=${n.label} title=${n.label} @click=${() => this.go(n.page)}>
-                    ${icon(n.icon, 20)}
-                  </button>`,
-                )}
+                ${(() => {
+                  const { main, more, current } = this.navGroups(c);
+                  const at = current === "more" ? main.length : main.findIndex((n) => n.page === current);
+                  return html`<span class="ind" style="transform: translateY(${Math.max(0, at) * 58}px); opacity: ${at < 0 ? 0 : 1}"></span>
+                    ${main.map(
+                      (n) => html`<button class=${current === n.page ? "on" : ""} aria-label=${n.label} title=${n.label} @click=${() => this.go(n.page)}>
+                        ${icon(n.icon, 20)}
+                      </button>`,
+                    )}
+                    ${more.length
+                      ? html`<button class=${current === "more" ? "on" : ""} aria-label=${c.t("more")} title=${c.t("more")} @click=${() => this.openMore(c, more)}>
+                          ${icon(mdiDotsHorizontal, 20)}
+                        </button>`
+                      : nothing}`;
+                })()}
               </div>
             </nav>
             <main>${this.animated(page)}</main>
@@ -1617,6 +1664,33 @@ export class SmartNestProPanel extends LitElement {
         padding: 8px;
         border-radius: 999px;
         background: var(--sn-glass-strong);
+      }
+      .room-views {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 14px;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .room-views button {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 40px;
+        padding: 0 16px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        background: rgba(255, 255, 255, 0.12);
+        color: var(--sn-text-on-bg);
+        font: inherit;
+        font-size: 14px;
+        cursor: pointer;
+      }
+      .room-views button.on {
+        background: var(--sn-accent);
+        color: #1d2a12;
+        border-color: transparent;
       }
       .tab-ind {
         position: absolute;
