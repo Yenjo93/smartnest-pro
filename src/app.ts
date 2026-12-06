@@ -1476,7 +1476,24 @@ export class SmartNestProPanel extends LitElement {
         padding: calc(14px + env(safe-area-inset-top)) 16px 6px;
       }
       .top-phone .greet {
-        flex: 1;
+        flex: 1 0 auto;
+        max-width: 62%;
+      }
+      /* The name wins the space: the chips beside it shrink and trim first. */
+      .top-phone .eco {
+        flex: 0 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      /* One line on a phone: a long name ("Omar & Eman") shrinks and trims instead of wrapping. */
+      .top-phone .greet-name,
+      .top-phone .greet strong {
+        font-size: clamp(20px, 6.4vw, 28px);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 100%;
       }
       .top-phone .greet span {
         font-size: 15px;

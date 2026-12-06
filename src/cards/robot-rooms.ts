@@ -11,6 +11,7 @@ import { icon } from "../ui/icon";
 import { fieldStyles } from "../ui/fields";
 import { domainOf, nameOf, siblings } from "../ha";
 import "../plan/floorplan";
+import { modeName, settingKind } from "./robot-words";
 
 type RobotRoom = { id: number; name: string; map?: string };
 
@@ -94,8 +95,60 @@ export class SnRobotRooms extends LitElement {
     // Mop mode, mop intensity, route… whatever select entities the robot's integration adds.
     const { hass } = this.ctx;
     return siblings(hass, this.entity)
-      .filter((id) => domainOf(id) === "select" && Array.isArray(hass.states[id]?.attributes.options))
-      .slice(0, 3);
+      .filter((id) => domainOf(id) === "select" && Array.isArray(hass.states[id]?.attributes.options) && !/map|floor/i.test(id))
+      .slice(0, 4);
+  }
+
+  /**
+   * Cleaning settings, tidy: the cleaning mode as three big choices, then one small dropdown each for suction, water
+   * and mop route, all named in the family's language. Settings that don't apply to the chosen mode stay hidden
+   * (no water amount when only vacuuming).
+   */
+  private settings(speeds: string[]) {
+    const { t, hass, lang } = this.ctx;
+    const s = hass.states[this.entity];
+    const selects = this.selects().map((id) => ({ id, kind: settingKind(id, String(hass.states[id].attributes.friendly_name ?? "")) }));
+    const mode = selects.find((x) => x.kind === "cleaning_mode");
+    const modeNow = mode ? String(hass.states[mode.id].state).toLowerCase() : "";
+    const vacuumOnly = /^(vacuum|sweep)$/.test(modeNow);
+    const mopOnly = /^mop(_only)?$/.test(modeNow);
+    const pick = (id: string, option: string) => hass.callService("select", "select_option", { entity_id: id, option });
+    const dropdown = (label: string, value: string, options: string[], onPick: (o: string) => void) =>
+      html`<label class="set">
+        <span>${label}</span>
+        <select @change=${(e: Event) => onPick((e.target as HTMLSelectElement).value)}>
+          ${options.map((o) => html`<option value=${o} ?selected=${o === value}>${modeName(o, lang)}</option>`)}
+        </select>
+      </label>`;
+    const label = (kind: string, id: string) =>
+      kind === "water" ? t("water_amount") : kind === "mop_mode" ? t("mop_route") : nameOf(hass, id).replace(nameOf(hass, this.entity), "").trim() || nameOf(hass, id);
+    return html`
+      ${mode
+        ? html`<div class="seg" role="radiogroup" aria-label=${t("cleaning_mode")}>
+            ${(hass.states[mode.id].attributes.options as string[])
+              .filter((o) => !/custom|smart/i.test(o) || o === hass.states[mode.id].state)
+              .map(
+                (o) => html`<button role="radio" aria-checked=${o === hass.states[mode.id].state} class=${o === hass.states[mode.id].state ? "on" : ""} @click=${() => pick(mode.id, o)}>
+                  ${modeName(o, lang)}
+                </button>`,
+              )}
+          </div>`
+        : nothing}
+      <div class="settings">
+        ${speeds.length && !mopOnly
+          ? dropdown(t("fan_speed"), s.attributes.fan_speed ?? "", speeds, (o) => hass.callService("vacuum", "set_fan_speed", { entity_id: this.entity, fan_speed: o }))
+          : nothing}
+        ${selects
+          .filter((x) => x.kind !== "cleaning_mode" && !(vacuumOnly && (x.kind === "water" || x.kind === "mop_mode")))
+          .map((x) => dropdown(label(x.kind, x.id), hass.states[x.id].state, hass.states[x.id].attributes.options as string[], (o) => pick(x.id, o)))}
+        <div class="set">
+          <span>${t("passes")}</span>
+          <div class="seg small">
+            ${[1, 2, 3].map((n) => html`<button class=${n === this.repeat ? "on" : ""} @click=${() => (this.repeat = n)}>${n}×</button>`)}
+          </div>
+        </div>
+      </div>
+    `;
   }
 
   render() {
@@ -144,25 +197,7 @@ export class SnRobotRooms extends LitElement {
             </div>`
           : html`<div class="hint">${isAdmin ? t("robot_rooms_hint") : t("not_configured")}</div>`}
 
-      ${speeds.length
-        ? html`<div class="row"><span>${t("fan_speed")}</span>
-            ${speeds.map(
-              (sp) => html`<button class=${sp === s.attributes.fan_speed ? "on" : ""} @click=${() =>
-                hass.callService("vacuum", "set_fan_speed", { entity_id: this.entity, fan_speed: sp })}>${sp.replace(/_/g, " ")}</button>`,
-            )}
-          </div>`
-        : nothing}
-      ${this.selects().map((id) => {
-        const st = hass.states[id];
-        return html`<div class="row"><span>${nameOf(hass, id)}</span>
-          ${(st.attributes.options as string[]).map(
-            (o) => html`<button class=${o === st.state ? "on" : ""} @click=${() => hass.callService("select", "select_option", { entity_id: id, option: o })}>${o.replace(/_/g, " ")}</button>`,
-          )}
-        </div>`;
-      })}
-      <div class="row"><span>${t("passes")}</span>
-        ${[1, 2, 3].map((n) => html`<button class=${n === this.repeat ? "on" : ""} @click=${() => (this.repeat = n)}>${n}×</button>`)}
-      </div>
+      ${this.settings(speeds)}
 
       <button class="go" ?disabled=${!count} @click=${() => this.clean(floor)}>
         ${icon(mdiPlay, 18)}${count ? t("clean_selected", { n: count }) : t("pick_rooms")}
@@ -265,6 +300,63 @@ export class SnRobotRooms extends LitElement {
         background: var(--sn-accent);
         color: #1d1b30;
         border-color: transparent;
+      }
+      .seg {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: 1fr;
+        gap: 4px;
+        padding: 4px;
+        border-radius: 16px;
+        background: rgba(0, 0, 0, 0.16);
+      }
+      .seg button {
+        height: 42px;
+        border: 0;
+        border-radius: 12px;
+        background: none;
+        color: var(--sn-text-dim);
+        font: inherit;
+        font-size: 14px;
+        white-space: nowrap;
+        padding: 0 6px;
+        cursor: pointer;
+        transition: background 0.2s ease, color 0.2s ease;
+      }
+      @media (max-width: 760px) {
+        .seg button {
+          font-size: 13px;
+        }
+      }
+      .seg button.on {
+        background: var(--sn-accent);
+        color: #1d1b30;
+      }
+      .seg.small button {
+        height: 36px;
+      }
+      .settings {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+        gap: 10px;
+      }
+      .set {
+        display: grid;
+        gap: 6px;
+      }
+      .set > span {
+        font-size: 12px;
+        color: var(--sn-text-dim);
+      }
+      .set select {
+        height: 44px;
+        padding: 0 12px;
+        border-radius: 12px;
+        border: 1px solid var(--sn-glass-border);
+        background: rgba(255, 255, 255, 0.07);
+        color: var(--sn-text);
+        font: inherit;
+        font-size: 14px;
       }
       .hint {
         font-size: 13px;

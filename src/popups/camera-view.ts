@@ -47,10 +47,12 @@ export class SnCameraView extends LitElement {
     this.current = id;
   }
 
+  /** The whole stage full screen; on an iPhone, which can't do that for a page element, the video's own player. */
   private fullscreen() {
-    const stage = this.renderRoot.querySelector(".stage") as HTMLElement | null;
-    const anyStage = stage as any;
-    (stage?.requestFullscreen?.() ?? anyStage?.webkitRequestFullscreen?.())?.catch?.(() => {});
+    const stage = this.renderRoot.querySelector(".stage") as (HTMLElement & { webkitRequestFullscreen?: () => void }) | null;
+    if (stage?.requestFullscreen && document.fullscreenEnabled) stage.requestFullscreen().catch(() => {});
+    else if (stage?.webkitRequestFullscreen) stage.webkitRequestFullscreen();
+    else (this.renderRoot.querySelector("sn-live-video") as (HTMLElement & { enterFullscreen?: () => void }) | null)?.enterFullscreen?.();
   }
 
   render() {
@@ -69,6 +71,10 @@ export class SnCameraView extends LitElement {
           <b>${nameOf(hass, id)}</b>
           <small>${area ? `${area} · ` : ""}${this.clock.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</small>
         </span>
+      </div>
+      <div class="caption">
+        <b>${nameOf(hass, id)}</b>
+        <small>${area ? `${area} · ` : ""}${this.clock.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" })}</small>
       </div>
       ${others.length > 1
         ? html`<div class="thumbs">
@@ -173,6 +179,56 @@ export class SnCameraView extends LitElement {
         margin-top: 16px;
         overflow-x: auto;
         scrollbar-width: none;
+      }
+      .caption {
+        display: none;
+      }
+      /* Phones: nothing covers the picture. Name and time sit under it, the chips shrink, thumbnails get smaller. */
+      @media (max-width: 760px) {
+        .stage {
+          border-radius: 16px;
+        }
+        .stage .label {
+          display: none;
+        }
+        .caption {
+          display: flex;
+          justify-content: space-between;
+          align-items: baseline;
+          gap: 10px;
+          margin-top: 10px;
+          padding: 0 4px;
+        }
+        .caption b {
+          font-weight: 500;
+          font-size: 15px;
+        }
+        .caption small {
+          color: var(--sn-text-dim);
+          font-size: 12px;
+          font-variant-numeric: tabular-nums;
+        }
+        .live {
+          top: 8px;
+          inset-inline-start: 8px;
+          height: 24px;
+          padding: 0 10px;
+          font-size: 10px;
+        }
+        .fs {
+          top: 6px;
+          inset-inline-end: 6px;
+          width: 36px;
+          height: 36px;
+        }
+        .thumbs {
+          gap: 8px;
+          margin-top: 12px;
+        }
+        .thumbs .thumb {
+          width: 120px;
+          border-radius: 12px;
+        }
       }
       .thumb {
         position: relative;

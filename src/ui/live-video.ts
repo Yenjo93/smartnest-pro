@@ -93,6 +93,13 @@ export class SnLiveVideo extends LitElement {
     if (this.mode === "snapshot") this.timer = window.setInterval(() => this.tick++, 2000);
   }
 
+  /** The video's own full-screen player (iPhone Safari can only do full screen this way). */
+  enterFullscreen() {
+    const v = this.video as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | undefined;
+    if (v?.webkitEnterFullscreen) v.webkitEnterFullscreen();
+    else (v ?? this).requestFullscreen?.().catch(() => {});
+  }
+
   render() {
     const id = this.playing;
     if (!id || !this.mode) return html`<div class="wait"></div>`;

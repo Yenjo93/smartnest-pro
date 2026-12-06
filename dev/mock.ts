@@ -37,7 +37,7 @@ add("sensor.main_hall_people", "2", { friendly_name: "Main Hall People" }, "main
 add("media_player.oled_tv", "on", { friendly_name: "Smart OLED TV 65\"", device_class: "tv", volume_level: 0.3, supported_features: 16437 | 384, app_name: "Netflix" }, "main_hall");
 add("media_player.sonos_era", "playing", {
   friendly_name: "Sonos Era 300", volume_level: 0.55, supported_features: 16437 | 128 | 256, media_title: "Weightless", media_artist: "Marconi Union",
-  entity_picture: "/static/house-default.jpg",
+  entity_picture: "/docs/images/dashboard-floorplan-ar.jpg",
 }, "main_hall");
 add("vacuum.cleanbot", "docked", {
   friendly_name: "Aether CleanBot V4", battery_level: 92, fan_speed: "balanced", fan_speed_list: ["quiet", "balanced", "turbo", "max"],
@@ -62,7 +62,7 @@ add("binary_sensor.garage", "on", { friendly_name: "Garage", device_class: "gara
 add("binary_sensor.kitchen_window", "on", { friendly_name: "Kitchen Window", device_class: "window" }, "kitchen");
 add("binary_sensor.bedroom_window", "off", { friendly_name: "Bedroom Window", device_class: "window" }, "master_bedroom");
 add("lock.back_door", "unlocked", { friendly_name: "Back Door" }, "kitchen");
-add("camera.front", "idle", { friendly_name: "Front Camera", entity_picture: "/static/house-default.jpg" }, "terrace");
+add("camera.front", "idle", { friendly_name: "Front Camera", entity_picture: "/docs/images/dashboard-floorplan-ar.jpg" }, "terrace");
 add("camera.garden", "idle", { friendly_name: "Garden Camera", entity_picture: "/dev/robot-map.svg" }, "terrace");
 add("sensor.oven_power", "2100", { friendly_name: "Oven", device_class: "power", unit_of_measurement: "W" }, "kitchen");
 add("sensor.ac_power", "1450", { friendly_name: "Main Hall AC", device_class: "power", unit_of_measurement: "W" }, "main_hall");
@@ -108,7 +108,7 @@ const demoConfig: ProConfig = {
   settings: { home_name: "Nort Residence", language: "auto", theme: "auto", reduce_effects: false },
   hero: {
     // Local only: the reference render isn't in the repo. Without it the demo shows the "add a picture" placeholder.
-    image: "/static/house-default.jpg",
+    image: "/docs/images/dashboard-floorplan-ar.jpg",
     pins: [
       { id: "p1", x: 50, y: 22, entity: "sensor.solar_power", label: "Solar" },
       { id: "p2", x: 24, y: 58, area: "main_hall" },

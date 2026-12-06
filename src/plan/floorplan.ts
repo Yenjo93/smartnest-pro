@@ -36,6 +36,7 @@ import type { PlanScene } from "./scene";
 const VIEW_ANGLES = { top: 88, high: 66, normal: 52, low: 32, eye: 12 } as const;
 type ViewKey = keyof typeof VIEW_ANGLES;
 import { openPlanEditor } from "./editor";
+import { doorSheet, hasDoor } from "../popups/door-view";
 
 const COLORS: [number, number, number][] = [
   [120, 160, 255],
@@ -381,6 +382,11 @@ export class SnFloorplan extends LitElement {
     }
     // A linked piece of furniture works its device: tap the AC to switch it, the lamp to light it.
     const hit = !this.ctx.editing ? this.pickAt(e) : undefined;
+    // The doorbell on the plan opens the door: its camera and the Open buttons.
+    if (hit && this.floor?.furniture?.find((f) => f.id === hit.id)?.type === "doorbell" && hasDoor(this.ctx)) {
+      this.ctx.showSheet(doorSheet(this.ctx));
+      return;
+    }
     if (hit?.entity && this.ctx.hass.states[hit.entity]) {
       // Cameras and sensors (the electric panel) have nothing to switch: a tap opens them.
       if (["camera", "sensor"].includes(domainOf(hit.entity))) {

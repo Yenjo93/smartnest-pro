@@ -22,6 +22,7 @@ import { pageHead, pageStyles } from "./page";
 import { hiddenButton, hideable, shown } from "./hide";
 import { subStream } from "../ui/stream";
 import "../ui/live-video";
+import { hasDoor } from "../popups/door-view";
 
 const OPENINGS = ["door", "window", "garage_door", "opening"];
 
@@ -100,7 +101,7 @@ export class SnSecurityPage extends LitElement {
     const cams = sh(byDomain(hass, "camera"));
     const unlocked = locks.filter((id) => hass.states[id].state !== "locked");
     const open = openings.filter((id) => hass.states[id].state === "on");
-    const any = alarms.length + locks.length + openings.length + cams.length;
+    const any = alarms.length + locks.length + openings.length + cams.length + (hasDoor(this.ctx) ? 1 : 0);
     return html`
       ${pageHead(
         t("security"),
@@ -113,6 +114,10 @@ export class SnSecurityPage extends LitElement {
           : nothing}${hiddenButton(this.ctx, "security")}`,
       )}
       ${!any ? html`<div class="glass"><div class="empty">${t("not_configured")}</div></div>` : nothing}
+      ${hasDoor(this.ctx)
+        ? html`<div class="section">${t("front_door")}</div>
+            <div class="glass door-card"><sn-door-view .ctx=${this.ctx}></sn-door-view></div>`
+        : nothing}
       ${alarms.map((id) => hideable(this.ctx, "security", id, this.alarm(id)))}
       ${locks.length ? html`<div class="section">${t("locks")}</div><div class="grid" style="--min: 180px">${locks.map((id) => hideable(this.ctx, "security", id, this.lock(id)))}</div>` : nothing}
       ${openings.length
@@ -246,6 +251,40 @@ export class SnSecurityPage extends LitElement {
       .cam-label small {
         opacity: 0.7;
         font-size: 11px;
+      }
+      .door-card {
+        padding: 16px;
+        max-width: 620px;
+      }
+      /* Phones: two small tiles a row instead of one screen-wide card each. */
+      @media (max-width: 760px) {
+        .grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+          gap: 10px;
+        }
+        .tile {
+          padding: 12px;
+        }
+        .cam {
+          border-radius: 16px;
+        }
+        .cam-label {
+          inset-inline-start: 6px;
+          bottom: 6px;
+          max-width: calc(100% - 12px);
+          padding: 4px 8px;
+          border-radius: 10px;
+          font-size: 11px;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .cam-label small {
+          display: none;
+        }
+        .door-card {
+          padding: 10px;
+        }
       }
     `,
   ];

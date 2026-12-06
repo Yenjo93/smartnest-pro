@@ -30,8 +30,9 @@ export class SnRobotCard extends LitElement {
       num(hass.states[sib.find((e) => hass.states[e]?.attributes.device_class === "battery") ?? ""]);
     const speeds: string[] = s.attributes.fan_speed_list ?? [];
     const busy = ["cleaning", "mowing", "returning"].includes(s.state);
+    const off = s.state === "unavailable";
     const key = `st_${s.state}` as Key;
-    const label = ["cleaning", "docked", "returning", "idle", "paused", "error", "mowing"].includes(s.state) ? t(key) : s.state;
+    const label = ["cleaning", "docked", "returning", "idle", "paused", "error", "mowing", "unavailable", "charging"].includes(s.state) ? t(key) : s.state;
     const call = (service: string) => () => hass.callService(mower ? "lawn_mower" : "vacuum", service, { entity_id: id });
     return html`<div class="robot ${this.bare ? "" : "glass"}">
       <div class="top">
@@ -45,19 +46,19 @@ export class SnRobotCard extends LitElement {
               <span class="bar"><span style="width:${battery}%"></span></span></span>`
           : nothing}
       </div>
+      <div class="controls">
+        ${busy
+          ? html`<button class="ctl primary" @click=${call("pause")}>${icon(mdiPause)}${t("pause")}</button>`
+          : html`<button class="ctl primary" ?disabled=${off} @click=${call(mower ? "start_mowing" : "start")}>${icon(mdiPlay)}${mower ? t("start") : t("clean_whole_house")}</button>`}
+        <button class="ctl" ?disabled=${off} @click=${call(mower ? "dock" : "return_to_base")}>${icon(mdiHomeImportOutline)}${t("dock")}</button>
+        ${!mower ? html`<button class="ctl" ?disabled=${off} @click=${call("locate")}>${icon(mdiMapMarkerQuestionOutline)}${t("locate")}</button>` : nothing}
+      </div>
       ${mapUrl && this.ctx.config.plan.floors.some((f) => f.rooms.length) && !mower
         ? html`<button class="map-link" @click=${() => this.ctx.openEntity(map!)}>${icon(mdiMapOutline, 16)}${t("robot_map")}</button>`
         : mapUrl
         ? html`<button class="map" @click=${() => this.ctx.openEntity(map!)}><img src=${mapUrl} alt=${t("map")} loading="lazy" /></button>`
         : nothing}
       ${!mower ? html`<sn-robot-rooms .ctx=${this.ctx} .entity=${id}></sn-robot-rooms>` : nothing}
-      <div class="controls">
-        ${busy
-          ? html`<button class="ctl primary" @click=${call("pause")}>${icon(mdiPause)}${t("pause")}</button>`
-          : html`<button class="ctl primary" @click=${call(mower ? "start_mowing" : "start")}>${icon(mdiPlay)}${t("start")}</button>`}
-        <button class="ctl" @click=${call(mower ? "dock" : "return_to_base")}>${icon(mdiHomeImportOutline)}${t("dock")}</button>
-        ${!mower ? html`<button class="ctl" @click=${call("locate")}>${icon(mdiMapMarkerQuestionOutline)}${t("locate")}</button>` : nothing}
-      </div>
     </div>`;
   }
 
@@ -226,6 +227,19 @@ export class SnRobotCard extends LitElement {
         background: var(--sn-accent);
         color: #1d2a12;
         border-color: transparent;
+      }
+      .ctl:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      /* Phones: the main action gets its own row, home and "where are you" share the next. */
+      @media (max-width: 760px) {
+        .ctl {
+          min-width: 0;
+        }
+        .ctl.primary {
+          flex-basis: 100%;
+        }
       }
     `,
   ];

@@ -145,7 +145,9 @@ export interface ProConfig {
     /** binary_sensor (on while ringing) or event entity (a new event each press). */
     doorbell?: string;
     camera?: string;
-    /** What opens the door: a lock, script, button or switch. */
+    /** What opens the door: locks, scripts, buttons or switches, one Open button each (front door, gate…). */
+    opens?: string[];
+    /** Older single-action setting, still read. */
     open?: string;
   };
   /** Per page: items taken off it in edit mode (entity ids, or area ids on the Rooms page). */

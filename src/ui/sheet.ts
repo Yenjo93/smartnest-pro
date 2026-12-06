@@ -112,8 +112,12 @@ export class SnSheet extends LitElement {
       }
       :host([phone]) .panel {
         width: 100%;
+        max-width: 100vw;
         max-height: calc(100vh - 40px - env(safe-area-inset-top));
         height: calc(100vh - 40px - env(safe-area-inset-top));
+        /* dvh: the height left by the phone's address bar, so the bottom of the sheet isn't hidden behind it. */
+        max-height: calc(100dvh - 40px - env(safe-area-inset-top));
+        height: calc(100dvh - 40px - env(safe-area-inset-top));
         border-radius: 28px 28px 0 0;
         padding-bottom: env(safe-area-inset-bottom);
         transition: height 0.3s cubic-bezier(0.2, 0.9, 0.3, 1), transform 0.25s ease;
@@ -179,6 +183,11 @@ export class SnSheet extends LitElement {
         width: min(980px, calc(100vw - 48px));
         max-height: min(90vh, 900px);
       }
+      /* On a phone every sheet is the screen's width, wide (cameras) and medium (colour lights) too. */
+      :host([phone]) .panel.wide,
+      :host([phone]) .panel.medium {
+        width: 100%;
+      }
       .more-grid {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
@@ -201,6 +210,8 @@ export class SnSheet extends LitElement {
         border-color: rgba(181, 220, 143, 0.6);
       }
       .body {
+        /* Never wider than the sheet: a long row of camera thumbnails scrolls inside it instead. */
+        min-width: 0;
         overflow: auto;
         padding: 8px 22px 22px;
         overscroll-behavior: contain;
