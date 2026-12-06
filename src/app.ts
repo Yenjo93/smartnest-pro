@@ -540,19 +540,16 @@ export class SmartNestProPanel extends LitElement {
     const risky=actionNeedsConfirmation(domain,service,data,this.live?.experience?.critical_entities??[]);
     if (risky && !window.confirm(ar ? 'تأكيد تنفيذ أمر أمان حساس؟' : 'Confirm this sensitive security action?')) return Promise.resolve();
     const work = (async () => {
-      // Quiet when it works: the device itself changes on screen. Only a slow, failed or unconfirmed action says so.
+      // Quiet unless it fails: the device changes on screen by itself. Slow devices (HomeKit, Matter) often take a few
+      // seconds to report back, and a bar for every one of them was noise.
       this.failedAction = undefined;
-      const slow = window.setTimeout(() => (this.actionState = ar ? 'جاري تنفيذ الأمر…' : 'Executing…'), 1500);
+      this.actionState = '';
       try {
         this.assertMutationAllowed();
         const result = await this.hass!.callWS<{success:boolean;confirmation?:string;unconfirmed_entities?:string[]}>({ type: 'smartnest_pro/action', domain, service, data });
-        clearTimeout(slow);
         this.failedAction=undefined;
-        if(result.confirmation==='unconfirmed'){this.actionState=ar?'قُبل الأمر، لكن حالة بعض الأجهزة لم تتأكد بعد. راجعها قبل تكرار الأمر.':'Command accepted, but some device states are unconfirmed. Check before retrying.';}
-        else this.actionState='';
         return result;
       } catch (error) {
-        clearTimeout(slow);
         this.actionState = ar ? 'تعذّر تنفيذ الأمر. تحقّق من اتصال الجهاز وصلاحياتك.' : 'Action failed. Check the device connection and your permissions.';
         this.failedAction = () => this.runAction(domain, service, data);
         // Existing components often fire without awaiting; keep failures visible without unhandled promises.
