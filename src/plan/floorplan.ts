@@ -666,7 +666,7 @@ export class SnFloorplan extends LitElement {
               const name = hass.areas?.[r.area]?.name ?? r.area;
               return html`<div class="label ${r.area === room ? "sel" : ""}" style="left:${p.left}px; top:${p.top}px">
                 <b>${name}</b>
-                ${live?.temperature !== undefined ? html`<span>${live.temperature.toFixed(1)}°</span>` : nothing}
+                ${live?.temperature !== undefined && (!this.ctx.phone || r.area === room) ? html`<span>${live.temperature.toFixed(1)}°</span>` : nothing}
               </div>`;
             })}
             ${(floor.furniture ?? []).filter(piece => (piece as typeof piece & { label?: string }).label).map(piece => {

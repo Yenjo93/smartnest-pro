@@ -6,6 +6,7 @@ import { buildPiece, makeMats, setDaylight, type Mats, type Piece } from "./furn
 import { WALL_H, WALL_T, bounds, doorPos, gapTouchesRoom, innerPoint, inside, roomPts, walls } from "./geometry";
 import { TvFeed } from "./tv-feed";
 import { robotPath } from "./robot-path";
+import { TEXTURE_METRES, finishFor, finishes } from "./floor-textures";
 import { item, pieceZ } from "./catalog";
 import type { RoomLive } from "./live";
 import { temperatureColor, validCamera, type CameraSnapshot } from "./upgrade";
@@ -190,7 +191,40 @@ export class PlanScene {
     this.tilt = requestAnimationFrame(step);
   }
 
+  /**
+   * The plan's light follows the real sun: white and high at midday, low and warm at sunrise and sunset, dim at
+   * night so the house's own lights stand out. The sun light comes from the sun's side of the sky. Off when effects
+   * are turned down.
+   */
+  private sunKey = "";
+  /** Where the sun light sits relative to the plan's centre; follows the real sun's direction. */
+  private sunOffset = new THREE.Vector3(-6, 14, 4);
+  private followSun(sun?: HassEntity) {
+    if (!this.shadows || !sun) return;
+    const elevation = Number(sun.attributes.elevation);
+    const azimuth = Number(sun.attributes.azimuth);
+    if (!Number.isFinite(elevation)) return;
+    const key = `${Math.round(elevation)}|${Math.round(azimuth / 5)}|${this.palette}`;
+    if (key === this.sunKey) return;
+    this.sunKey = key;
+    const day = THREE.MathUtils.clamp((elevation + 6) / 30, 0, 1);
+    const low = 1 - THREE.MathUtils.clamp(elevation / 25, 0, 1);
+    const warm = new THREE.Color("#ffb27a");
+    this.sun.color.set("#ffffff").lerp(warm, low * day);
+    this.sun.intensity = this.colors.sun * (0.25 + 0.75 * day);
+    this.hemi.intensity = this.colors.hemi * (0.55 + 0.45 * day);
+    if (Number.isFinite(azimuth)) {
+      const a = THREE.MathUtils.degToRad(azimuth);
+      const h = Math.min(16, Math.max(4, Math.tan(THREE.MathUtils.degToRad(Math.max(10, elevation))) * 12));
+      this.sunOffset.set(Math.sin(a) * 12, h, -Math.cos(a) * 12);
+      this.sun.position.copy(this.target).add(this.sunOffset);
+      this.sun.target.position.copy(this.target);
+    }
+    this.render();
+  }
+
   setPalette(p: Palette) {
+    this.sunKey = "";
     this.palette = p;
     this.colors = PALETTES[p];
     this.hemi.color.set(this.colors.sky);
@@ -325,7 +359,11 @@ export class PlanScene {
       const shape = new THREE.Shape(pts.map((p) => new THREE.Vector2(p.x, p.y)));
       // Built flat in x/y, then turned so plan y runs along 3D z and the slab sits just below y = 0.
       const floorGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.06, bevelEnabled: false }).rotateX(Math.PI / 2);
-      const floorMesh = new THREE.Mesh(floorGeo, new THREE.MeshStandardMaterial({ color: base.clone(), roughness: 0.9 }));
+      // Real-looking floors (planks or tiles) unless effects are turned down for a slow screen.
+      const finish = finishFor(r.area);
+      const map = this.shadows ? finishes()[finish] : null;
+      if (map) map.repeat.setScalar(1 / TEXTURE_METRES[finish]);
+      const floorMesh = new THREE.Mesh(floorGeo, new THREE.MeshStandardMaterial({ color: base.clone(), roughness: finish === "tile" ? 0.55 : 0.8, map }));
       floorMesh.receiveShadow = true;
       floorMesh.userData.roomId = r.id;
       // The light pool takes the room's own shape, with the glow centred in it.
@@ -399,8 +437,7 @@ export class PlanScene {
     this.camera.zoom = 1;
     this.updateFrustum();
 
-    const sunOff = new THREE.Vector3(-6, 14, 4);
-    this.sun.position.copy(this.target).add(sunOff);
+    this.sun.position.copy(this.target).add(this.sunOffset);
     this.sun.target.position.copy(this.target);
     const sc = this.sun.shadow.camera;
     const r = Math.max(b.w, b.h) * 0.8 + 2;
@@ -460,6 +497,7 @@ export class PlanScene {
   /** Feeds every linked piece its device's state, and starts or stops the animation loop as needed. */
   setStates(states: Record<string, HassEntity>) {
     setDaylight(states["sun.sun"]?.state !== "below_horizon");
+    this.followSun(states["sun.sun"]);
     for (const { piece, entity } of this.pieces.values()) piece.update(entity ? states[entity] : undefined);
     this.syncFeeds();
     this.syncRobots();
