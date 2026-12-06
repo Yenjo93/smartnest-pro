@@ -133,3 +133,5 @@ dev/               mock Home Assistant for local work
 ```
 
 Pages: Home, Rooms, Climate, Lights, Robot, Family, Energy, Security, Media. Pages with no matching devices are hidden.
+
+**My page** (under More): a page you fill yourself. In edit mode, open it and tap *Settings* to name it and add sections: *Devices and readings* (any entities: switches and helpers toggle, scripts and scenes run, option lists open a picker, cameras open live, locks and alarms are shown only), *To-do lists* (open items with their due time) and the *Night check*. It stays out of the menu until it has a section. Stored in the layout under `pages.custom`.

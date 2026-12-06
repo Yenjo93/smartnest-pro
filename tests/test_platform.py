@@ -316,12 +316,41 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
             {'hero': {}, 'settings': {}, 'plan': {'floors': [{'id': 'f', 'walls': [{'id': 'w', 'x1': 0, 'y1': 0, 'x2': float('nan'), 'y2': 1}]}]}},
             {'hero': {}, 'settings': {}, 'plan': {'devices': {'light.kitchen': {'floor': 'f', 'x': 'bad', 'y': 0}}}},
             {'hero': {}, 'settings': {}, 'access': {'users': {'child': {'child_mode': 1}}}},
+            {'hero': {}, 'settings': {}, 'pages': {'custom': {'sections': 'broken'}}},
+            {'hero': {}, 'settings': {}, 'pages': {'custom': {'sections': [{'id': 's', 'kind': 'iframe', 'entities': []}]}}},
+            {'hero': {}, 'settings': {}, 'pages': {'custom': {'sections': [{'id': 's', 'kind': 'tiles', 'entities': [1]}]}}},
+            {'hero': {}, 'settings': {}, 'pages': {'custom': {'title': 5, 'sections': []}}},
+            {'hero': {}, 'settings': {}, 'pages': {'custom': {'sections': [{'id': 's', 'title': 5, 'kind': 'tiles', 'entities': []}]}}},
         ]
         for config in cases:
             with self.subTest(config=config), self.assertRaises(ValueError):
                 await self.runtime.async_save_config(config, restore=True)
             self.assertEqual(self.hass.data[DOMAIN]['config'], before)
             self.assertEqual(self.runtime.history, [])
+
+    async def test_custom_page_sections_are_saved(self):
+        page = {'title': 'المساعدة', 'sections': [
+            {'id': 'a', 'title': 'Today', 'kind': 'tiles', 'entities': ['light.kitchen', 'sensor.next_prayer']},
+            {'id': 'b', 'kind': 'list', 'entities': ['todo.later']},
+            {'id': 'c', 'title': '', 'kind': 'night_check', 'entities': []},
+        ]}
+        await self.runtime.async_save_config({'hero': {}, 'settings': {}, 'pages': {'custom': page}})
+        self.assertEqual(self.hass.data[DOMAIN]['config']['pages']['custom'], page)
+
+    async def test_custom_page_actions_are_allowed(self):
+        self.hass.states.get = lambda identifier: types.SimpleNamespace(state='off', attributes={'options': ['a', 'b']})
+        cases = [
+            ('homeassistant', 'toggle', {'entity_id': 'input_boolean.vacation'}),
+            ('input_select', 'select_option', {'entity_id': 'input_select.mode', 'option': 'b'}),
+            ('script', 'turn_on', {'entity_id': 'script.guest_wifi'}),
+            ('button', 'press', {'entity_id': 'button.restart'}),
+        ]
+        with patch.object(sys.modules['smartnest_backend.action_feedback'], 'CONFIRM_TIMEOUT', .02):
+            for domain, service, data in cases:
+                with self.subTest(domain=domain, service=service):
+                    result = await self.runtime.action(self.owner, domain, service, data)
+                    self.assertTrue(result['success'])
+        self.assertEqual([(c[0], c[1]) for c in self.calls], [(d, s) for d, s, _ in cases])
 
     async def test_restore_preserves_current_access_and_pin_and_snapshots_before_replace(self):
         self.config['settings']['kiosk_pin'] = 'current-pin'

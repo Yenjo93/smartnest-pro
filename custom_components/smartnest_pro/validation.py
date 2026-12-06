@@ -164,6 +164,22 @@ def validate_config(config: Any) -> None:
             strings(page["hidden"], "hidden page devices")
         if "order" in page:
             strings(page["order"], "page order")
+        # "My page" (pages.custom): its name and sections of entities.
+        if "title" in page and page["title"] is not None and (not isinstance(page["title"], str) or len(page["title"]) > 80):
+            fail("Invalid page title")
+        if "sections" in page:
+            if not isinstance(page["sections"], list) or len(page["sections"]) > 40:
+                fail("Invalid page sections")
+            for section in page["sections"]:
+                if not isinstance(section, dict) or section.get("kind", "tiles") not in ("tiles", "list", "night_check"):
+                    fail("Invalid page section")
+                text(section.get("id", ""), "page section id")
+                text(section.get("title") or "", "page section title")
+                if len(section.get("title") or "") > 200:
+                    fail("Invalid page section title")
+                strings(section.get("entities", []), "page section items")
+                if len(section.get("entities", [])) > 200:
+                    fail("Invalid page section items")
     if "plan" not in config:
         return
     plan = config["plan"]

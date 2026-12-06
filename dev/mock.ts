@@ -80,6 +80,14 @@ add("media_player.studio_speaker", "playing", { friendly_name: "Pro Max Studio S
 add("climate.kitchen", "off", ac("Kitchen AC", 23, 24.1, 52), "kitchen");
 add("light.kitchen", "off", { friendly_name: "Kitchen Lights", supported_color_modes: ["brightness"] }, "kitchen");
 add("switch.coffee_machine", "off", { friendly_name: "Coffee Machine", device_class: "outlet" }, "kitchen");
+// "My page" samples: helpers, a reading, a calendar and a to-do list that only that page shows.
+add("input_boolean.vacation_lights", "off", { friendly_name: "Vacation lights" });
+add("input_boolean.morning_brief", "on", { friendly_name: "Morning brief" });
+add("input_select.house_mode", "Normal", { friendly_name: "House mode", options: ["Normal", "Guests", "Kids"] });
+add("counter.washes", "17", { friendly_name: "Washes this month" });
+add("sensor.next_prayer", "Isha 18:42", { friendly_name: "Next prayer" });
+add("calendar.home", "off", { friendly_name: "Family calendar", message: "Dentist", start_time: "2026-12-08 10:30:00" });
+add("todo.reminders", "2", { friendly_name: "Waiting reminders" });
 add("binary_sensor.kitchen_motion", "off", { friendly_name: "Kitchen Motion", device_class: "motion" }, "kitchen");
 
 add("climate.master_bedroom", "heat", ac("Bedroom AC", 21, 20.4, 45), "master_bedroom");
@@ -128,7 +136,17 @@ const demoConfig: ProConfig = {
   rooms: {
     main_hall: { size_m2: 48, occupancy: "sensor.main_hall_people" },
   },
-  pages: {},
+  pages: {
+    custom: {
+      title: "Assistant",
+      sections: [
+        { id: "today", title: "Today", kind: "tiles", entities: ["sensor.next_prayer", "calendar.home", "counter.washes"] },
+        { id: "switches", title: "Switches", kind: "tiles", entities: ["input_select.house_mode", "input_boolean.morning_brief", "input_boolean.vacation_lights", "script.good_night", "lock.front_door", "camera.front"] },
+        { id: "later", title: "Waiting", kind: "list", entities: ["todo.reminders"] },
+        { id: "night", title: "Before bed", kind: "night_check", entities: [] },
+      ],
+    },
+  },
   plan: {
     floors: [
       {
@@ -385,6 +403,8 @@ async function callWS(msg: Record<string, any>): Promise<any> {
       if (msg.domain === "roborock" && msg.service === "get_maps")
         return { response: { [msg.target.entity_id]: { maps: [{ flag: 0, name: "Ground", rooms: { "16": "Main Hall", "17": "Kitchen", "18": "Office", "19": "Terrace" } }] } } };
       throw new Error("mock: unknown service");
+    case "todo/item/list":
+      return { items: msg.entity_id === "todo.reminders" ? [{ uid: "1", summary: "Call the plumber", status: "needs_action", due: new Date(Date.now() + 3600_000).toISOString() }, { uid: "2", summary: "Water the plants", status: "needs_action" }, { uid: "3", summary: "Done already", status: "completed" }] : [] };
     case "history/history_during_period":
       return historyFor(msg.entity_ids[0]);
     case "recorder/statistics_during_period":

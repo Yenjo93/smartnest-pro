@@ -39,6 +39,8 @@ export interface Hass {
   language: string;
   callService(domain: string, service: string, data?: Record<string, any>): Promise<any>;
   callWS<T = any>(msg: Record<string, any>): Promise<T>;
+  /** Home Assistant's own localized state text, offered by recent frontends. */
+  formatEntityState?(stateObj: HassEntity): string;
   fetchWithAuth(path: string, init?: RequestInit): Promise<Response>;
   /** This account's frontend settings; default_panel is the page Home Assistant opens on. */
   userData?: { default_panel?: string };
@@ -158,8 +160,19 @@ export interface ProConfig {
     notify?: { targets?: string[]; cameras?: string[] };
     person_chime?: boolean;
   };
-  /** Per page: items taken off it in edit mode (entity ids, or area ids on the Rooms page). */
-  pages: Record<string, { hidden?: string[]; order?: string[] }>;
+  /**
+   * Per page: items taken off it in edit mode (entity ids, or area ids on the Rooms page), their order, and for
+   * "My page" (pages.custom) its name and sections.
+   */
+  pages: Record<string, { hidden?: string[]; order?: string[]; title?: string; sections?: CustomSection[] }>;
+}
+
+/** One block of "My page": tiles for any entities, to-do lists, or the night check. */
+export interface CustomSection {
+  id: string;
+  title?: string;
+  kind: "tiles" | "list" | "night_check";
+  entities: string[];
 }
 
 /**
