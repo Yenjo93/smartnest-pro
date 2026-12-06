@@ -63,7 +63,7 @@ def ws_license_subscribe(hass, connection, msg):
 
 @callback
 def async_register_commands(hass: HomeAssistant) -> None:
-    for command in (ws_access_get, ws_preferences_get, ws_preferences_save, ws_config_history, ws_action, ws_activity_list, ws_schedule_add, ws_schedule_list, ws_schedule_cancel, ws_door_log):
+    for command in (ws_access_get, ws_preferences_get, ws_preferences_save, ws_config_history, ws_action, ws_activity_list, ws_schedule_add, ws_schedule_list, ws_schedule_cancel, ws_door_log, ws_robot_runs):
         websocket_api.async_register_command(hass, command)
     websocket_api.async_register_command(hass, ws_license_status)
     websocket_api.async_register_command(hass, ws_license_subscribe)
@@ -134,18 +134,9 @@ def ws_subscribe_config(hass: HomeAssistant, connection: websocket_api.ActiveCon
     connection.send_result(msg["id"])
 
 
-# Off-timers from the plan's device ring: "turn this off in 30 minutes". They live in HA, so they fire even when
-# every screen is closed. They don't survive an HA restart.
-
-
-def _timers(hass: HomeAssistant) -> dict[str, tuple[Any, float]]:
-    return hass.data.setdefault(f"{DOMAIN}_timers", {})
-
-
-def _cancel(hass: HomeAssistant, entity_id: str) -> None:
-    entry = _timers(hass).pop(entity_id, None)
-    if entry:
-        entry[0]()
+# Off-timers from the plan ("turn this off in 30 minutes", the boiler). They live in HA, so they fire even when
+# every screen is closed, and they're kept on disk (Platform.set_timer): one that ran out during a restart switches
+# the device off as soon as HA is back.
 
 
 @websocket_api.websocket_command(
@@ -155,9 +146,9 @@ def _cancel(hass: HomeAssistant, entity_id: str) -> None:
         vol.Required("minutes"): vol.All(vol.Coerce(float), vol.Range(min=0.5, max=24 * 60)),
     }
 )
-@callback
+@websocket_api.async_response
 @require_license
-def ws_timer_set(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+async def ws_timer_set(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     entity_id = msg["entity_id"]
     if not entity_allowed(hass, hass.data[DOMAIN].get("config"), connection.user, entity_id, True):
         connection.send_error(msg["id"], "unauthorized", "You cannot control this device")
@@ -165,27 +156,18 @@ def ws_timer_set(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     if hass.states.get(entity_id) is None:
         connection.send_error(msg["id"], "not_found", "Unknown entity")
         return
-    _cancel(hass, entity_id)
-    delay = msg["minutes"] * 60
-
-    async def fire(_now: Any) -> None:
-        _timers(hass).pop(entity_id, None)
-        user = await hass.auth.async_get_user(connection.user.id)
-        if user and user.is_active and entity_allowed(hass, hass.data.get(DOMAIN, {}).get("config"), user, entity_id, True):
-            await hass.services.async_call("homeassistant", "turn_off", {"entity_id": entity_id}, blocking=False, context=Context(user_id=user.id))
-
-    _timers(hass)[entity_id] = (async_call_later(hass, delay, fire), time.time() + delay)
+    await hass.data[DOMAIN]["platform"].set_timer(connection.user, entity_id, msg["minutes"])
     connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command({vol.Required("type"): "smartnest_pro/timer/cancel", vol.Required("entity_id"): str})
-@callback
+@websocket_api.async_response
 @require_license
-def ws_timer_cancel(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+async def ws_timer_cancel(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     if not entity_allowed(hass, hass.data[DOMAIN].get("config"), connection.user, msg["entity_id"], True):
         connection.send_error(msg["id"], "unauthorized", "You cannot control this device")
         return
-    _cancel(hass, msg["entity_id"])
+    await hass.data[DOMAIN]["platform"].cancel_timer(msg["entity_id"])
     connection.send_result(msg["id"])
 
 
@@ -194,8 +176,8 @@ def ws_timer_cancel(hass: HomeAssistant, connection: websocket_api.ActiveConnect
 @require_license
 def ws_timer_list(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Seconds left per entity."""
-    now = time.time()
-    connection.send_result(msg["id"], {eid: max(0, round(ends - now)) for eid, (_h, ends) in _timers(hass).items() if entity_allowed(hass, hass.data[DOMAIN].get("config"), connection.user, eid, True)})
+    left = hass.data[DOMAIN]["platform"].timers_left()
+    connection.send_result(msg["id"], {eid: secs for eid, secs in left.items() if entity_allowed(hass, hass.data[DOMAIN].get("config"), connection.user, eid, True)})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "smartnest_pro/access/get"})
@@ -240,6 +222,14 @@ async def ws_action(hass, connection, msg):
         connection.send_error(msg["id"], "action_failed", "The device did not complete the action")
     else:
         connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "smartnest_pro/robot/runs"})
+@callback
+@require_license
+def ws_robot_runs(hass, connection, msg):
+    """The rooms each robot was last sent to by SmartNest, for drawing it on the plan."""
+    connection.send_result(msg["id"], {"runs": hass.data[DOMAIN]["platform"].robot_runs})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "smartnest_pro/door/log"})

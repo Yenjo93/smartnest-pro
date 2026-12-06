@@ -48,6 +48,10 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
             record = {'callback': callback, 'when': when, 'cancelled': False}; self.armed.append(record)
             return lambda: record.update(cancelled=True)
         event.async_track_point_in_utc_time = arm
+        def later(hass, delay, callback):
+            record = {'callback': callback, 'delay': delay, 'cancelled': False}; self.armed.append(record)
+            return lambda: record.update(cancelled=True)
+        event.async_call_later = later
         modules = {'homeassistant.helpers': helpers, 'homeassistant.helpers.storage': storage, 'homeassistant.core': core, 'homeassistant.helpers.event': event}
         self.patcher = patch.dict(sys.modules, modules); self.patcher.start(); self.addCleanup(self.patcher.stop)
         async def call(domain, service, data, **kwargs): self.calls.append((domain, service, data, kwargs))
@@ -75,6 +79,36 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
         await self.runtime.action(self.owner, 'script', 'turn_on', {'entity_id': 'script.away'})
         await self.runtime.action(self.owner, 'light', 'turn_on', {'entity_id': 'light.kitchen'})
         self.assertEqual([(row['kind'], row['user'], row['entity']) for row in self.runtime.door_log], [('open', 'owner', 'script.away')])
+
+    async def test_timer_survives_restart_and_fails_off_when_overdue(self):
+        await self.runtime.set_timer(self.owner, 'light.kitchen', 30)
+        self.assertAlmostEqual(self.armed[-1]['delay'], 1800, delta=2)
+        # Restart: the timer comes back from disk with the time it has left.
+        restored = platform.Platform(self.hass); await restored.async_load()
+        self.assertIn('light.kitchen', restored.timers)
+        self.assertLessEqual(self.armed[-1]['delay'], 1800)
+        # Ran out while HA was down: it fires straight away and switches the device off.
+        Store.records['smartnest_pro.platform']['timers']['light.kitchen']['ends'] = 1
+        overdue = platform.Platform(self.hass); await overdue.async_load()
+        self.assertEqual(self.armed[-1]['delay'], 0)
+        await self.armed[-1]['callback'](None)
+        self.assertEqual(self.calls[-1][0:3], ('homeassistant', 'turn_off', {'entity_id': 'light.kitchen'}))
+        self.assertEqual(overdue.timers, {})
+
+    async def test_cancelled_timer_never_fires(self):
+        await self.runtime.set_timer(self.owner, 'light.kitchen', 30)
+        await self.runtime.cancel_timer('light.kitchen')
+        self.assertTrue(self.armed[-1]['cancelled'])
+        self.assertEqual(self.runtime.timers_left(), {})
+
+    def test_robot_runs_remember_rooms_or_whole_house(self):
+        self.runtime.note_robot_run('vacuum', 'send_command', {'entity_id': 'vacuum.r', 'command': 'app_segment_clean', 'params': [{'segments': [16, 17], 'repeat': 1}]})
+        self.assertEqual(self.runtime.robot_runs['vacuum.r']['segments'], [16, 17])
+        self.runtime.note_robot_run('vacuum', 'start', {'entity_id': 'vacuum.r'})
+        self.assertIsNone(self.runtime.robot_runs['vacuum.r']['segments'])
+        self.runtime.note_robot_run('vacuum', 'send_command', {'entity_id': 'vacuum.r', 'command': 'get_status'})
+        self.runtime.note_robot_run('light', 'turn_on', {'entity_id': 'light.x'})
+        self.assertEqual(list(self.runtime.robot_runs), ['vacuum.r'])
 
     async def test_unsafe_actions_and_broad_targets_are_refused(self):
         for domain, service, data in [('homeassistant', 'stop', {'entity_id': 'light.kitchen'}), ('light', 'turn_on', {'area_id': 'kitchen'}), ('light', 'turn_on', {'entity_id': 'all'}), ('light', 'turn_on', {'entity_id': ['light.kitchen'], 'device_id': 'other'}), ('scene', 'turn_on', {'entity_id': 'light.kitchen'})]:

@@ -219,6 +219,8 @@ const params = new URLSearchParams(location.search);
 const demoVersions: { id: string; created_at: number; config: unknown }[] = [];
 const demoActivity: unknown[] = [];
 const demoSchedules: { id: string; entity_id: string; at: string; timestamp: number }[] = [];
+// Rooms the robot was last sent to, as the server remembers them.
+const demoRobotRuns: Record<string, { segments: number[] | null; at: number }> = {};
 let demoPreferences: Record<string, unknown> = {};
 let saved: unknown = params.has("empty") ? null : demoConfig;
 const configSubs = new Set<(m: any) => void>();
@@ -354,6 +356,7 @@ async function callWS(msg: Record<string, any>): Promise<any> {
     case "smartnest_pro/preferences/save": demoPreferences = { ...demoPreferences, ...msg.preferences }; return { success: true };
     case "smartnest_pro/config/history": return { versions: demoVersions };
     case "smartnest_pro/activity/list": return { events: demoActivity };
+    case "smartnest_pro/robot/runs": return { runs: demoRobotRuns };
     case "smartnest_pro/door/log": return { events: [{ at: Date.now() / 1000 - 300, kind: "ring", entity: "binary_sensor.front_door", name: null }, { at: Date.now() / 1000 - 3600, kind: "open", entity: "script.unlock_door", name: "Omar" }] };
     case "smartnest_pro/schedule/list": return { schedules: demoSchedules };
     case "smartnest_pro/schedule/add": { const record = { id: crypto.randomUUID(), entity_id: msg.entity_id, at: msg.at, timestamp: Date.parse(msg.at) / 1000 }; demoSchedules.push(record); return record; }

@@ -4,10 +4,12 @@
 // Every piece is built around its footprint centre at y = 0. Ceiling pieces are built hanging DOWN from y = 0
 // (the scene puts that at the ceiling). The front of a piece faces +z.
 import * as THREE from "three";
+import { along } from "./robot-path";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { HassEntity, Palette } from "../types";
 import { isOn } from "../ha";
 import { buildExtra } from "./furniture-extra";
+import { buildMore } from "./furniture-more";
 
 export interface Mats {
   fabric: THREE.MeshStandardMaterial;
@@ -190,6 +192,10 @@ export interface Piece {
   setPicture?(tex: THREE.Texture | null): void;
   /** Cameras: someone was detected (Frigate), so it pulses red. */
   setAlert?(on: boolean): void;
+  /** Robots: the drive to follow while cleaning, in the piece's own coordinates (x, z), or null to sit in the dock. */
+  setPath?(path: { x: number; y: number }[] | null): void;
+  /** Robots: whether it's out cleaning (the scene then works out where it drives). */
+  cleaning?: boolean;
 }
 
 export const still = (group: THREE.Group): Piece => ({ group, active: false, update() {} });
@@ -512,6 +518,51 @@ export function screenReact(g: THREE.Group, screen: THREE.MeshStandardMaterial, 
   return piece;
 }
 
+/**
+ * The water heater (boiler): a tank with a heat window that glows from deep orange to bright as it works, a dial
+ * light, and steam rising from the top while it's on. Its switch, timer and power come from the bubble.
+ */
+function boiler(g: THREE.Group, m: Mats): Piece {
+  add(g, cyl(0.22, 0.22, 0.86, 32), m.white, 0, 0.47, 0);
+  add(g, cyl(0.225, 0.2, 0.04, 32), m.metal, 0, 0.9, 0);
+  add(g, cyl(0.2, 0.225, 0.04, 32), m.metal, 0, 0.04, 0);
+  for (const x of [-0.07, 0.07]) add(g, cyl(0.015, 0.015, 0.12, 8), m.metal, x, -0.02, 0.12, false);
+  // Heat window down the front, and the thermostat dial.
+  const heat = emissive("#2a1a14", 0.4);
+  add(g, rb(0.07, 0.46, 0.01, 0.005), heat, 0, 0.5, 0.215, false);
+  const dial = emissive("#333333");
+  add(g, cyl(0.04, 0.04, 0.02, 16), dial, 0, 0.82, 0.215, false).rotation.x = Math.PI / 2;
+  const glow = glowSprite(m, 0.9);
+  glow.position.set(0, 0.5, 0.25);
+  g.add(glow);
+  const puff = steam(m, g, 0.95);
+  const warm = new THREE.Color("#ff7a2e");
+  let on = false;
+  const piece: Piece = {
+    group: g,
+    active: false,
+    update(s) {
+      on = isOn(s);
+      heat.emissive.copy(on ? warm : new THREE.Color(0, 0, 0));
+      heat.emissiveIntensity = on ? 1.6 : 0;
+      dial.emissive.set(on ? "#ffb070" : "#000000");
+      dial.emissiveIntensity = on ? 1.2 : 0;
+      glow.visible = on;
+      glow.material.color.copy(warm);
+      glow.material.opacity = 0.3;
+      puff.show(on);
+      piece.active = on;
+    },
+    tick(_dt, t) {
+      // The heat breathes a little; steam drifts up.
+      heat.emissiveIntensity = 1.3 + 0.4 * Math.sin(t * 1.6);
+      glow.material.opacity = 0.22 + 0.1 * Math.sin(t * 1.6);
+      puff.loop(t);
+    },
+  };
+  return piece;
+}
+
 const ALERT = new THREE.Color("#ff3b30");
 
 /**
@@ -650,6 +701,26 @@ export const coverPos = (s?: HassEntity) =>
   (typeof s?.attributes.current_position === "number" ? s.attributes.current_position : s?.state === "open" ? 100 : 0) / 100;
 
 /** Fabric curtain panels that gather to the sides as the cover opens. Height follows the walls. */
+/** Whether the sun is up (sun.sun), set by the scene before pieces update: open shades let light in by day only. */
+let daylight = true;
+export const setDaylight = (up: boolean) => (daylight = up);
+
+/** A warm patch of sunlight on the floor in front of a window, as wide as it, as bright as the shade is open. */
+function sunPatch(g: THREE.Group, width: number) {
+  const mat = new THREE.MeshBasicMaterial({ color: "#ffd9a0", transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+  const patch = new THREE.Mesh(new THREE.PlaneGeometry(width, 1.1), mat);
+  patch.rotation.x = -Math.PI / 2;
+  patch.position.set(0, 0.012, 0.62);
+  patch.renderOrder = 2;
+  g.add(patch);
+  return (open: number) => {
+    mat.opacity = daylight ? 0.22 * open : 0;
+    patch.visible = mat.opacity > 0.005;
+    patch.scale.y = 0.4 + 0.6 * open;
+    patch.position.z = 0.1 + 0.52 * (0.4 + 0.6 * open);
+  };
+}
+
 function curtain(m: Mats, h: number): Piece {
   const g = new THREE.Group();
   add(g, cyl(0.012, 0.012, 2.0, 6), m.metal, 0, h - 0.03, 0, false).rotation.z = Math.PI / 2;
@@ -662,12 +733,14 @@ function curtain(m: Mats, h: number): Piece {
     for (let i = 0; i < 8; i++) add(p, rb(0.12, h - 0.08, 0.04, 0.02), mat, -side * (0.06 + i * 0.12), (h - 0.08) / 2 + 0.02, (i % 2) * 0.03 - 0.015);
     panels.push(p);
   }
+  const sun = sunPatch(g, 1.9);
   return {
     group: g,
     active: false,
     update(s) {
       const pos = coverPos(s);
       for (const p of panels) p.scale.x = 1 - 0.78 * pos;
+      sun(pos);
     },
   };
 }
@@ -683,11 +756,13 @@ function shade(m: Mats, roller: boolean): Piece {
     cloth = add(g, new THREE.BoxGeometry(1.5, 1, 0.01), m.fabric, 0, h, 0.01, false);
     cloth.geometry.translate(0, -0.5, 0);
   } else for (let i = 0; i < 12; i++) slats.push(add(g, new THREE.BoxGeometry(1.52, 0.006, 0.07), m.white, 0, h - 0.06 - i * 0.06, 0.01, false));
+  const sun = sunPatch(g, 1.5);
   return {
     group: g,
     active: false,
     update(s) {
       const pos = coverPos(s);
+      sun(pos);
       if (cloth) cloth.scale.y = Math.max(0.04, (h - 0.02) * (1 - pos));
       for (const sl of slats) sl.rotation.x = (1 - pos) * 0.05 + pos * 1.35;
     },
@@ -720,7 +795,14 @@ function opening(m: Mats, kind: "door" | "window" | "garage", wallH: number): Pi
     panel = add(hinge, new THREE.BoxGeometry(0.66, 0.5, 0.02), m.glass, 0.34, 0.27, 0, false);
     add(g, new THREE.BoxGeometry(0.66, 0.5, 0.02), m.glass, 0.35, 0.29, 0, false);
   }
-  return {
+  // Swings (or rolls up) to the sensor's state over about half a second instead of jumping.
+  let shown = 0;
+  let target = 0;
+  const pose = () => {
+    if (kind === "garage") panel.position.y = panelH / 2 + shown * 0.85;
+    else hinge.rotation.y = -shown * (kind === "door" ? 1.4 : 0.9);
+  };
+  const piece: Piece = {
     group: g,
     active: false,
     update(s) {
@@ -728,14 +810,23 @@ function opening(m: Mats, kind: "door" | "window" | "garage", wallH: number): Pi
       if (domain === "lock") {
         led.emissive.set(s!.state === "locked" ? "#7dff9a" : "#ff6a4a");
         led.emissiveIntensity = 1.4;
-        hinge.rotation.y = 0;
+        target = shown = 0;
+        pose();
         return;
       }
-      const open = domain === "cover" ? coverPos(s) : s?.state === "on" ? 1 : 0;
-      if (kind === "garage") panel.position.y = panelH / 2 + open * 0.85;
-      else hinge.rotation.y = -open * (kind === "door" ? 1.4 : 0.9);
+      target = domain === "cover" ? coverPos(s) : s?.state === "on" ? 1 : 0;
+      piece.active = Math.abs(target - shown) > 0.001;
+    },
+    tick(dt) {
+      shown += (target - shown) * Math.min(1, dt * 7);
+      if (Math.abs(target - shown) < 0.002) {
+        shown = target;
+        piece.active = false;
+      }
+      pose();
     },
   };
+  return piece;
 }
 
 function robot(m: Mats, mower: boolean): Piece {
@@ -751,24 +842,39 @@ function robot(m: Mats, mower: boolean): Piece {
   }
   const led = emissive("#333333");
   add(bot, sphere(0.015, 8, 8), led, -0.1, mower ? 0.19 : 0.08, 0, false);
-  const range = mower ? 1.6 : 0.9;
+  // The drive the scene works out from the plan (robot-path.ts): through doorways, lanes inside each room.
+  let path: { x: number; y: number }[] | null = null;
+  let travelled = 0;
   const piece: Piece = {
     group: g,
     active: false,
+    cleaning: false,
     update(s) {
       const busy = s?.state === "cleaning" || s?.state === "mowing";
       led.emissive.set(busy ? "#7dff9a" : s?.state === "error" ? "#ff5a4a" : s?.state === "docked" ? "#7fb6ff" : "#000");
       led.emissiveIntensity = 1.4;
-      piece.active = busy;
+      piece.cleaning = busy;
+      piece.active = busy && !!path;
       if (!busy) {
         bot.position.set(0, 0, 0);
         bot.rotation.y = 0;
       }
     },
-    tick(_dt, t) {
-      // A lazy figure-of-eight near where it was placed.
-      bot.position.set(Math.sin(t * 0.5) * range, 0, Math.sin(t * 1.0) * range * 0.5);
-      bot.rotation.y = Math.atan2(Math.cos(t * 0.5) * 0.45, Math.cos(t * 1.0) * 0.45);
+    setPath(next) {
+      path = next && next.length > 1 ? next : null;
+      travelled = 0;
+      piece.active = piece.cleaning === true && !!path;
+      if (!path) {
+        bot.position.set(0, 0, 0);
+        bot.rotation.y = 0;
+      }
+    },
+    tick(dt) {
+      if (!path) return;
+      travelled += dt * (mower ? 0.6 : 0.4);
+      const p = along(path, travelled);
+      bot.position.set(p.x, 0, p.y);
+      bot.rotation.y = -p.heading;
     },
   };
   return piece;
@@ -850,12 +956,8 @@ export function buildPiece(type: string, m: Mats, env: BuildEnv): Piece {
       glow.position.set(0, 0.35, 0.15);
       return glowing(g, [hot], "#ff8a4a", glow);
     }
-    case "water_heater": {
-      add(g, cyl(0.22, 0.22, 0.9, 28), m.white, 0, 0.45, 0);
-      const dial = emissive("#333333");
-      add(g, cyl(0.04, 0.04, 0.02, 16), dial, 0, 0.6, 0.22, false).rotation.x = Math.PI / 2;
-      return glowing(g, [dial], "#ff8a4a");
-    }
+    case "water_heater":
+      return boiler(g, m);
     case "floor_lamp":
       return lamp(m, "floor");
     case "table_lamp":
@@ -1563,7 +1665,7 @@ export function buildPiece(type: string, m: Mats, env: BuildEnv): Piece {
       add(g, rb(0.08, 0.04, 0.2, 0.02), m.black, 0, 0.8, -0.15);
       return still(g);
     default: {
-      const extra = buildExtra(type, m, env);
+      const extra = buildExtra(type, m, env) ?? buildMore(type, m);
       if (extra) return extra;
       add(g, rb(0.5, 0.4, 0.5, 0.05), m.fabric2, 0, 0.2, 0);
       return still(g);

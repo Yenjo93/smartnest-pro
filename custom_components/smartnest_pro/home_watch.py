@@ -129,6 +129,9 @@ class HomeWatch:
         domain, service, data = robot_call(self.config, entity, row)
         try:
             await self.hass.services.async_call(domain, service, data, blocking=False)
+            note = getattr(self.platform, "note_robot_run", None)
+            if note:
+                note(domain, service, data)
             await self.platform.audit("smartnest_schedule", domain, service, [entity], True)
             return True
         except Exception:

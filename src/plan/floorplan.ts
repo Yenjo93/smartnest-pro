@@ -44,7 +44,7 @@ const COLORS: [number, number, number][] = [
   [255, 214, 170],
   [255, 138, 61],
 ];
-const TIMER_MINUTES = [15, 30, 60, 120];
+const TIMER_MINUTES = [15, 30, 60, 90, 120];
 
 /** Per-screen preferences (view angle, tap-to-zoom); storage can be missing in private mode, so never throw. */
 const readPref = (k: string): string | null => {
@@ -293,6 +293,38 @@ export class SnFloorplan extends LitElement {
       this.lastHass = this.ctx.hass;
       scene.setStates(this.ctx.hass.states);
     }
+    if (!this.pick) this.askRobotRooms(floor);
+  }
+
+  /**
+   * When a robot starts cleaning, asks the server which rooms SmartNest sent it to (from any screen or a
+   * schedule) so it drives those on the plan. A run from elsewhere, or one more than four hours old, means the
+   * whole floor.
+   */
+  private robotAsked = new Set<string>();
+  private askRobotRooms(floor: PlanFloor) {
+    const { hass, config } = this.ctx;
+    for (const f of floor.furniture ?? []) {
+      if (!/^robot/.test(f.type) || !f.entity) continue;
+      const cleaning = ["cleaning", "mowing"].includes(hass.states[f.entity]?.state ?? "");
+      if (!cleaning) {
+        this.robotAsked.delete(f.entity);
+        continue;
+      }
+      if (this.robotAsked.has(f.entity)) continue;
+      this.robotAsked.add(f.entity);
+      const entity = f.entity;
+      hass
+        .callWS<{ runs: Record<string, { segments: number[] | null; at: number }> }>({ type: "smartnest_pro/robot/runs" })
+        .then(({ runs }) => {
+          const run = runs[entity];
+          const map = config.robots?.[entity]?.segments ?? {};
+          const fresh = run && Date.now() / 1000 - run.at < 4 * 3600;
+          const rooms = fresh && run.segments ? Object.keys(map).filter((id) => run.segments!.includes(map[id])) : [];
+          this.scene?.setRobotRooms(entity, rooms.length ? rooms : undefined);
+        })
+        .catch(() => this.scene?.setRobotRooms(entity, undefined));
+    }
   }
 
   private lives(floor: PlanFloor): RoomLive[] {
@@ -302,7 +334,7 @@ export class SnFloorplan extends LitElement {
   // ---------- pan, pinch, wheel, tap ----------
 
   private down = (e: PointerEvent) => {
-    if ((e.target as Element).closest(".dev, .ring, .ui")) return;
+    if ((e.target as Element).closest(".dev, .ring, .bubble, .ui")) return;
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (this.pointers.size === 1) {
@@ -393,8 +425,12 @@ export class SnFloorplan extends LitElement {
         this.ctx.openEntity(hit.entity);
         return;
       }
+      // A tap opens the device's bubble (switching from there), so a passing child can't switch things by accident.
       if (this.tapZoom) this.focusDevice(hit.entity, this.scene.piecePos(hit.id));
-      else toggle(this.ctx.hass, hit.entity);
+      else {
+        this.ringAt = this.scene.piecePos(hit.id);
+        void this.openRing(hit.entity);
+      }
       return;
     }
     const host = this.renderRoot.querySelector(".canvas")!.getBoundingClientRect();
@@ -503,61 +539,84 @@ export class SnFloorplan extends LitElement {
     } catch { this.ctx.toast(this.ctx.t('save_failed')); }
   }
 
+  /**
+   * The device's bubble, floating above it: name and state, a big on/off, and the one control that matters for that
+   * kind of device (brightness and colour, shade position, temperature, fan speed, volume, an off-timer). "More"
+   * opens the full popup. Kept inside the plan on a phone.
+   */
   private ringView(id: string, left: number, top: number) {
-    const { hass, t } = this.ctx;
+    const { hass, t, lang } = this.ctx;
     const s = hass.states[id];
+    if (!s) return nothing;
     const d = domainOf(id);
     const on = isOn(s);
-    const left_ = this.remaining(id);
-    type Btn = { icon: string; label: string; run: () => void; active?: boolean; color?: string };
-    const btns: Btn[] = [];
-    if (hasLevel(id, s)) btns.push({ icon: mdiTune, label: t("brightness"), run: () => ((this.ring = undefined), this.ctx.openLevel(id)) });
-    if (d !== "lock" && d !== "vacuum") btns.push({ icon: mdiTimerOutline, label: t("timer"), active: !!left_, run: () => (this.timerMenu = !this.timerMenu) });
-    if (d === "light" && (s.attributes.supported_color_modes ?? []).some((m: string) => ["hs", "rgb", "rgbw", "rgbww", "xy"].includes(m)))
-      btns.push({ icon: mdiPalette, label: t("customize_color"), run: () => (this.timerMenu = false, this.ring = `${id}|color`) });
-    btns.push({ icon: mdiInformationOutline, label: t("open_in_ha"), run: () => ((this.ring = undefined), this.ctx.openEntity(id)) });
-    const colorMode = this.ring === `${id}|color`;
-    // Buttons sit on an arc beside the device, like the reference: on its right, or its left near the right edge,
-    // and swung lower when the device is close to the top.
-    const R = 80;
-    const width = (this.renderRoot.querySelector(".canvas") as HTMLElement | null)?.clientWidth ?? 600;
-    const side = left > width * 0.62 ? -1 : 1;
-    const step = 46;
-    const count = colorModeCount(this.ring, id, btns.length);
-    const start = top < 110 ? -10 : -((count - 1) * step) / 2;
-    return html`<div class="ring" style="left:${left}px; top:${top}px" @pointerdown=${(e: Event) => e.stopPropagation()}>
-      <span class="halo"></span>
-      <button class="core ${on ? "on" : ""}" aria-label=${t("on")} @click=${() => toggle(hass, id)}>${icon(d === "light" ? mdiPower : entityIcon(id, s), 30)}</button>
-      ${(colorMode
-        ? COLORS.map((rgb): Btn => ({
-            icon: "",
-            label: `rgb(${rgb})`,
-            color: `rgb(${rgb.join(",")})`,
-            run: () => {
-              hass.callService("light", "turn_on", { entity_id: id, rgb_color: rgb });
-              this.ring = id;
-            },
-          }))
-        : btns
-      ).map((b, i) => {
-        const a = ((start + i * step) * Math.PI) / 180;
-        return html`<button
-          class="orb ${b.active ? "active" : ""}"
-          style="transform: translate(${side * Math.cos(a) * R}px, ${Math.sin(a) * R}px); animation-delay:${i * 40}ms; ${b.color ? `--swatch:${b.color}` : ""}"
-          aria-label=${b.label}
-          title=${b.label}
-          @click=${b.run}
-        >
-          ${b.color ? html`<span class="swatch"></span>` : icon(b.icon, 18)}
-        </button>`;
-      })}
-      ${this.timerMenu
-        ? html`<div class="timer-menu">
-            ${TIMER_MINUTES.map((m) => html`<button @click=${() => this.setTimer(id, m)}>${m < 60 ? `${m}m` : `${m / 60}h`}</button>`)}
-            ${left_ ? html`<button aria-label=${this.text("تمديد 15 دقيقة", "Extend by 15 minutes")} @click=${() => this.setTimer(id, Math.min(1440, Math.ceil(left_/60)+15))}>+15m</button><button class="off" aria-label=${this.text("إلغاء المؤقت", "Cancel timer")} @click=${() => this.setTimer(id)}>${icon(mdiClose, 14)}</button>` : nothing}
+    const a = s.attributes;
+    const remaining = this.remaining(id);
+    const call = (domain: string, service: string, data: Record<string, unknown> = {}) => hass.callService(domain, service, { entity_id: id, ...data });
+    const W = 268;
+    const host = this.renderRoot.querySelector(".canvas") as HTMLElement | null;
+    const width = host?.clientWidth ?? 600;
+    const x = Math.min(Math.max(left, W / 2 + 8), width - W / 2 - 8);
+    const below = top < 250;
+    const slider = (value: number, min: number, max: number, step: number, label: string, send: (v: number) => void) =>
+      html`<label class="b-slider">
+        <span>${label}</span>
+        <input type="range" min=${min} max=${max} step=${step} .value=${String(value)}
+          @change=${(e: Event) => send(Number((e.target as HTMLInputElement).value))} />
+      </label>`;
+    let control: unknown = nothing;
+    if (d === "light" && on && hasLevel(id, s)) {
+      const pct = Math.round(((a.brightness ?? 255) / 255) * 100);
+      const colour = (a.supported_color_modes ?? []).some((m: string) => ["hs", "rgb", "rgbw", "rgbww", "xy"].includes(m));
+      control = html`${slider(pct, 1, 100, 1, `${t("brightness")} ${pct}%`, (v) => call("light", "turn_on", { brightness_pct: v }))}
+        ${colour
+          ? html`<div class="b-swatches">${COLORS.map((rgb) => html`<button style="--swatch: rgb(${rgb.join(",")})" aria-label=${`rgb(${rgb})`} @click=${() => call("light", "turn_on", { rgb_color: rgb })}></button>`)}</div>`
+          : nothing}`;
+    } else if (d === "cover") {
+      const pos = typeof a.current_position === "number" ? a.current_position : s.state === "open" ? 100 : 0;
+      control = html`${typeof a.current_position === "number" ? slider(pos, 0, 100, 5, `${t("position")} ${pos}%`, (v) => call("cover", "set_cover_position", { position: v })) : nothing}
+        <div class="b-row">
+          <button @click=${() => call("cover", "open_cover")}>${t("open")}</button>
+          <button @click=${() => call("cover", "stop_cover")}>${t("stop")}</button>
+          <button @click=${() => call("cover", "close_cover")}>${t("close")}</button>
+        </div>`;
+    } else if (d === "climate") {
+      const target = typeof a.temperature === "number" ? a.temperature : undefined;
+      const step = a.target_temp_step ?? 0.5;
+      control = target !== undefined
+        ? html`<div class="b-temp">
+            <button aria-label="−" @click=${() => call("climate", "set_temperature", { temperature: target - step })}>−</button>
+            <b>${target.toFixed(step < 1 ? 1 : 0)}°</b>
+            <button aria-label="+" @click=${() => call("climate", "set_temperature", { temperature: target + step })}>+</button>
+          </div>`
+        : nothing;
+    } else if (d === "fan" && on && typeof a.percentage === "number") {
+      control = slider(a.percentage, 0, 100, a.percentage_step ?? 10, `${t("speed")} ${a.percentage}%`, (v) => call("fan", "set_percentage", { percentage: v }));
+    } else if (d === "media_player" && on) {
+      const vol = Math.round((a.volume_level ?? 0) * 100);
+      control = html`<div class="b-row"><button @click=${() => call("media_player", "media_play_pause")}>${s.state === "playing" ? t("pause") : t("play")}</button></div>
+        ${a.volume_level !== undefined ? slider(vol, 0, 100, 2, `${t("volume")} ${vol}%`, (v) => call("media_player", "volume_set", { volume_level: v / 100 })) : nothing}`;
+    }
+    const timers = !["lock", "vacuum", "camera", "sensor", "climate", "cover"].includes(d);
+    const stateText = d === "climate" && typeof a.current_temperature === "number" ? `${on ? t("on") : t("off")} · ${a.current_temperature}°` : on ? t("on") : t("off");
+    return html`<div class="bubble ${below ? "below" : ""}" style="left:${x}px; top:${top}px; --arrow:${left - x}px" @pointerdown=${(e: Event) => e.stopPropagation()}>
+      <div class="b-head">
+        <span class="b-icon ${on ? "on" : ""}">${icon(entityIcon(id, s), 20)}</span>
+        <div class="b-title"><b>${nameOf(hass, id)}</b><small>${stateText}${remaining ? html` · ◷ ${this.countdown(id)}` : nothing}</small></div>
+        <button class="b-x" aria-label=${t("close")} @click=${() => ((this.ring = undefined), (this.ringAt = undefined))}>${icon(mdiClose, 16)}</button>
+      </div>
+      ${d === "lock" || d === "vacuum" || d === "camera" || d === "sensor"
+        ? nothing
+        : html`<button class="b-power ${on ? "on" : ""}" @click=${() => toggle(hass, id)}>${icon(mdiPower, 20)}${on ? t("turn_off") : t("turn_on")}</button>`}
+      ${control}
+      ${timers && (on || remaining)
+        ? html`<div class="b-timers">
+            ${icon(mdiTimerOutline, 15)}
+            ${TIMER_MINUTES.map((m) => html`<button @click=${() => this.setTimer(id, m)}>${m < 60 ? `${m}${lang === "ar" ? "د" : "m"}` : `${m / 60}${lang === "ar" ? "س" : "h"}`}</button>`)}
+            ${remaining ? html`<button class="off" aria-label=${this.text("إلغاء المؤقت", "Cancel timer")} @click=${() => this.setTimer(id)}>${icon(mdiClose, 13)}</button>` : nothing}
           </div>`
         : nothing}
-      <span class="ring-name">${nameOf(hass, id)}${left_ ? html` · ${this.countdown(id)}` : nothing}</span>
+      <button class="b-more" @click=${() => ((this.ring = undefined), this.ctx.openEntity(id))}>${icon(mdiInformationOutline, 15)}${t("more_controls")}</button>
     </div>`;
   }
 
@@ -624,6 +683,17 @@ export class SnFloorplan extends LitElement {
                 ${live.people ? html`<span class="count">${icon(mdiAccountGroupOutline, 13)}${live.people}</span>` : nothing}
               </div>`;
             })}
+            ${(this.pick ? [] : (floor.furniture ?? []).filter((f) => ["ac", "ac_floor"].includes(f.type) && f.entity && hass.states[f.entity])).map((f) => {
+              // A running AC wears its set temperature, tinted for cooling or heating.
+              const st = hass.states[f.entity!];
+              if (["off", "unavailable", "unknown"].includes(st.state) || typeof st.attributes.temperature !== "number") return nothing;
+              const mode = String(st.attributes.hvac_action ?? st.state);
+              const p = scene.project(f.x, f.y, (f.z ?? (f.type === "ac" ? 0.75 : 0)) + (f.type === "ac" ? 0.32 : 1.05));
+              return html`<button class="ac-temp ${/heat/.test(mode) ? "heat" : /cool/.test(mode) ? "cool" : ""}" style="left:${p.left}px; top:${p.top}px"
+                @click=${() => ((this.ringAt = { x: f.x, y: f.y }), void this.openRing(f.entity!))}>
+                ${st.attributes.temperature}°
+              </button>`;
+            })}
             ${(this.pick ? [] : (floor.furniture ?? []).filter((f) => f.type === "electric_panel" && f.entity && hass.states[f.entity])).map((f) => {
               const w = Number(hass.states[f.entity!].state) * (hass.states[f.entity!].attributes.unit_of_measurement === "kW" ? 1000 : 1);
               if (!Number.isFinite(w)) return nothing;
@@ -658,7 +728,7 @@ export class SnFloorplan extends LitElement {
                 aria-label=${nameOf(hass, d.id)}
                 title=${nameOf(hass, d.id)}
                 @pointerdown=${(e: PointerEvent) => this.devDown(e, d.id)}
-                @click=${() => !editing && (this.tapZoom ? this.focusDevice(d.id, d) : toggle(hass, d.id))}
+                @click=${() => !editing && (this.tapZoom ? this.focusDevice(d.id, d) : ((this.ringAt = undefined), void this.openRing(d.id)))}
                 @contextmenu=${noMenu}
               >
                 ${icon(entityIcon(d.id, s), 15)}
@@ -855,6 +925,29 @@ export class SnFloorplan extends LitElement {
         background: var(--sn-accent);
         color: #1d1b30;
       }
+      .ac-temp {
+        position: absolute;
+        transform: translate(-50%, -100%);
+        height: 24px;
+        padding: 0 9px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.35);
+        background: rgba(20, 18, 16, 0.7);
+        color: #fff;
+        font: inherit;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        cursor: pointer;
+        pointer-events: auto;
+      }
+      .ac-temp.cool {
+        border-color: rgba(120, 180, 255, 0.7);
+        color: #bcdcff;
+      }
+      .ac-temp.heat {
+        border-color: rgba(255, 150, 90, 0.7);
+        color: #ffc7a0;
+      }
       .power {
         position: absolute;
         transform: translate(-50%, -100%);
@@ -1015,6 +1108,193 @@ export class SnFloorplan extends LitElement {
         background: #b5442f;
         color: #fff;
         cursor: pointer;
+      }
+      .bubble {
+        position: absolute;
+        width: 268px;
+        transform: translate(-50%, calc(-100% - 22px));
+        display: grid;
+        gap: 10px;
+        padding: 12px;
+        border-radius: 20px;
+        background: rgba(28, 25, 22, 0.86);
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        box-shadow: 0 18px 40px -14px rgba(0, 0, 0, 0.55);
+        color: #f5f1ea;
+        z-index: 6;
+        pointer-events: auto;
+        transform-origin: calc(50% + var(--arrow, 0px)) 100%;
+        animation: b-pop 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+      }
+      .bubble.below {
+        transform: translate(-50%, 22px);
+        transform-origin: calc(50% + var(--arrow, 0px)) 0;
+      }
+      .bubble::after {
+        content: "";
+        position: absolute;
+        left: calc(50% + var(--arrow, 0px) - 8px);
+        bottom: -8px;
+        width: 16px;
+        height: 16px;
+        background: inherit;
+        border-right: 1px solid rgba(255, 255, 255, 0.14);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+        transform: rotate(45deg);
+      }
+      .bubble.below::after {
+        bottom: auto;
+        top: -8px;
+        transform: rotate(225deg);
+      }
+      @keyframes b-pop {
+        from {
+          opacity: 0;
+          scale: 0.92;
+        }
+      }
+      .b-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .b-icon {
+        display: grid;
+        place-items: center;
+        width: 36px;
+        height: 36px;
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.08);
+      }
+      .b-icon.on {
+        background: var(--sn-accent);
+        color: #1d2a12;
+      }
+      .b-title {
+        flex: 1;
+        display: grid;
+        min-width: 0;
+      }
+      .b-title b {
+        font-weight: 500;
+        font-size: 14px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .b-title small {
+        font-size: 12px;
+        opacity: 0.7;
+      }
+      .bubble button {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+      }
+      .b-x {
+        display: grid;
+        place-items: center;
+        width: 30px;
+        height: 30px;
+        border: 0;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.08);
+      }
+      .b-power {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        height: 48px;
+        border: 0;
+        border-radius: 14px;
+        background: rgba(255, 255, 255, 0.1);
+        font-size: 15px;
+      }
+      .b-power.on {
+        background: var(--sn-accent);
+        color: #1d2a12 !important;
+      }
+      .b-slider {
+        display: grid;
+        gap: 4px;
+        font-size: 12px;
+        opacity: 0.9;
+      }
+      .b-slider input {
+        width: 100%;
+        accent-color: var(--sn-accent);
+      }
+      .b-row {
+        display: flex;
+        gap: 6px;
+      }
+      .b-row button,
+      .b-timers button {
+        flex: 1;
+        height: 36px;
+        border: 0;
+        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.08);
+        font-size: 13px;
+      }
+      .b-timers {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        opacity: 0.95;
+      }
+      .b-timers button {
+        height: 32px;
+        font-size: 12px;
+      }
+      .b-timers .off {
+        flex: 0 0 32px;
+        display: grid;
+        place-items: center;
+      }
+      .b-temp {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .b-temp button {
+        width: 52px;
+        height: 44px;
+        border: 0;
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.1);
+        font-size: 22px;
+      }
+      .b-temp b {
+        font-size: 28px;
+        font-weight: 300;
+      }
+      .b-swatches {
+        display: flex;
+        gap: 8px;
+        justify-content: center;
+      }
+      .b-swatches button {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        border: 2px solid rgba(255, 255, 255, 0.4);
+        background: var(--swatch);
+      }
+      .b-more {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        height: 34px;
+        border: 0;
+        border-radius: 10px;
+        background: none;
+        font-size: 12px;
+        opacity: 0.75;
       }
       .ring {
         position: absolute;

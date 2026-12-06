@@ -177,6 +177,11 @@ class Platform:
         # Who opened the front door and when the bell rang: its own short list, so busy days of light switches
         # don't push it out of the activity log.
         self.door_log: list[dict] = []
+        # "Switch off in N minutes" (the boiler, a heater…): kept on disk so an HA restart can't leave one running.
+        self.timers: dict[str, dict] = {}
+        # The rooms each robot was last sent to (its own room numbers), so every screen can show it driving there.
+        self.robot_runs: dict[str, dict] = {}
+        self.timer_cancels: dict[str, Any] = {}
         self.cancels: dict[str, Any] = {}
         self.lock = asyncio.Lock()
         self._state_cancel = None
@@ -190,6 +195,10 @@ class Platform:
         self.events = data.get("events", [])[-200:]
         self.preferences = data.get("preferences", {}) if isinstance(data.get("preferences", {}), dict) else {}
         self.door_log = [row for row in data.get("door_log", []) if isinstance(row, dict)][-50:]
+        self.timers = {eid: row for eid, row in (data.get("timers") or {}).items() if isinstance(row, dict) and isinstance(row.get("ends"), (int, float))}
+        # A timer that ran out while HA was down fires straight away: the device fails off, never stays on.
+        for eid in list(self.timers):
+            self._arm_timer(eid)
         now = time.time()
         # Missed schedules are not replayed on startup: an old scene must not run unexpectedly.
         self.schedules = [row for row in data.get("schedules", []) if row.get("timestamp", 0) > now]
@@ -198,7 +207,63 @@ class Platform:
         await self._persist()
 
     async def _persist(self) -> None:
-        await self.store.async_save({"history": self.history[-10:], "events": self.events[-200:], "schedules": self.schedules, "preferences": self.preferences, "integration_version": self.integration_version, "door_log": self.door_log[-50:]})
+        await self.store.async_save({"history": self.history[-10:], "events": self.events[-200:], "schedules": self.schedules, "preferences": self.preferences, "integration_version": self.integration_version, "door_log": self.door_log[-50:], "timers": self.timers})
+
+    async def set_timer(self, user: Any, entity_id: str, minutes: float) -> None:
+        self._cancel_timer_handle(entity_id)
+        self.timers[entity_id] = {"ends": time.time() + minutes * 60, "user": user.id}
+        self._arm_timer(entity_id)
+        await self._persist()
+
+    async def cancel_timer(self, entity_id: str) -> None:
+        self._cancel_timer_handle(entity_id)
+        if self.timers.pop(entity_id, None) is not None:
+            await self._persist()
+
+    def timers_left(self) -> dict[str, int]:
+        now = time.time()
+        return {eid: max(0, round(row["ends"] - now)) for eid, row in self.timers.items()}
+
+    def _cancel_timer_handle(self, entity_id: str) -> None:
+        cancel = self.timer_cancels.pop(entity_id, None)
+        if cancel:
+            cancel()
+
+    def _arm_timer(self, entity_id: str) -> None:
+        from homeassistant.helpers.event import async_call_later
+        from homeassistant.core import Context
+        row = self.timers[entity_id]
+
+        async def fire(_now: Any) -> None:
+            self.timer_cancels.pop(entity_id, None)
+            self.timers.pop(entity_id, None)
+            await self._persist()
+            user = await self.hass.auth.async_get_user(row.get("user")) if row.get("user") else None
+            # Switching off is always the safe side: it happens even if the person who set it was removed since.
+            context = Context(user_id=user.id) if user and user.is_active else Context()
+            try:
+                await self.hass.services.async_call("homeassistant", "turn_off", {"entity_id": entity_id}, blocking=False, context=context)
+            except Exception:
+                _LOGGER.warning("SmartNest timer could not switch off %s", entity_id)
+
+        self.timer_cancels[entity_id] = async_call_later(self.hass, max(0.0, row["ends"] - time.time()), fire)
+
+    def note_robot_run(self, domain: str, service: str, data: dict) -> None:
+        """Remembers a robot run started by SmartNest: room numbers for a room clean, none for the whole house."""
+        if domain != "vacuum" or service not in ("start", "send_command"):
+            return
+        entity = data.get("entity_id")
+        entity = entity[0] if isinstance(entity, list) and entity else entity
+        if not isinstance(entity, str):
+            return
+        segments = None
+        if service == "send_command":
+            if data.get("command") != "app_segment_clean":
+                return
+            params = data.get("params")
+            first = params[0] if isinstance(params, list) and params and isinstance(params[0], dict) else {}
+            segments = [s for s in first.get("segments", []) if isinstance(s, int)][:50]
+        self.robot_runs[entity] = {"segments": segments, "at": time.time()}
 
     async def log_door(self, kind: str, user: str | None, entity: str) -> None:
         """A door event: "open" (with who) or "ring". Keeps the last 50."""
@@ -356,6 +421,7 @@ class Platform:
                 _LOGGER.warning("SmartNest action audit could not be saved")
             raise
         result = await confirm(self.hass, predicates)
+        self.note_robot_run(domain, service, data)
         # The command already went through: a door-log problem must not turn it into a failure and invite a retry.
         try:
             door = (state.get("config") or {}).get("door") or {}
@@ -428,3 +494,6 @@ class Platform:
         for cancel in self.cancels.values():
             cancel()
         self.cancels.clear()
+        for cancel in self.timer_cancels.values():
+            cancel()
+        self.timer_cancels.clear()

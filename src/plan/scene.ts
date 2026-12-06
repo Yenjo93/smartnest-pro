@@ -2,9 +2,10 @@
 // Renders only when something changed, so a wall tablet isn't spinning its GPU for a still picture.
 import * as THREE from "three";
 import type { Hass, HassEntity, Palette, PlanFloor, PlanRoom } from "../types";
-import { buildPiece, makeMats, type Mats, type Piece } from "./furniture";
+import { buildPiece, makeMats, setDaylight, type Mats, type Piece } from "./furniture";
 import { WALL_H, WALL_T, bounds, doorPos, gapTouchesRoom, innerPoint, inside, roomPts, walls } from "./geometry";
 import { TvFeed } from "./tv-feed";
+import { robotPath } from "./robot-path";
 import { item, pieceZ } from "./catalog";
 import type { RoomLive } from "./live";
 import { temperatureColor, validCamera, type CameraSnapshot } from "./upgrade";
@@ -92,6 +93,12 @@ export class PlanScene {
   private feeds = new Map<string, { feed: TvFeed; room?: string }>();
   /** The room the camera is zoomed into: TVs there play live. */
   private liveRoom?: string;
+  /** The floor on show, for working out where a robot drives. */
+  private floor?: PlanFloor;
+  /** Rooms each robot was last sent to (plan room ids); missing means the whole floor. */
+  private robotRooms = new Map<string, string[] | undefined>();
+  /** The path key each robot piece is driving now, so it isn't restarted on every state update. */
+  private robotKeys = new Map<string, string>();
   /** Home Assistant, for the TV feeds. Left unset (robot room picker), screens just glow. */
   hass?: () => Hass;
   private anim = 0;
@@ -271,6 +278,8 @@ export class PlanScene {
     this.group.add(this.furnitureRoot);
     if (this.mats) for (const v of Object.values(this.mats)) if (v instanceof THREE.Material) v.dispose();
     this.mats = makeMats(this.palette, this.glow);
+    this.floor = floor;
+    this.robotKeys.clear();
     this.wallH = floor.wallHeight && floor.wallHeight > 0.3 ? floor.wallHeight : WALL_H;
     for (const f of floor.furniture ?? []) {
       const piece = buildPiece(f.type, this.mats, { wallH: this.wallH });
@@ -285,6 +294,7 @@ export class PlanScene {
       piece.group.userData.furnitureId = f.id;
       this.furnitureRoot.add(piece.group);
       this.pieces.set(f.id, { piece, entity: f.entity, x: f.x, y: f.y });
+      if (piece.setPath) this.robotKeys.delete(f.id);
       if (f.source && piece.setPicture && this.hass) {
         const feed = new TvFeed(this.hass, f.source, (tex) => {
           piece.setPicture!(tex);
@@ -449,10 +459,50 @@ export class PlanScene {
 
   /** Feeds every linked piece its device's state, and starts or stops the animation loop as needed. */
   setStates(states: Record<string, HassEntity>) {
+    setDaylight(states["sun.sun"]?.state !== "below_horizon");
     for (const { piece, entity } of this.pieces.values()) piece.update(entity ? states[entity] : undefined);
     this.syncFeeds();
+    this.syncRobots();
     this.render();
     this.animate();
+  }
+
+  /** The rooms a robot was sent to (plan room ids), or undefined for the whole floor. */
+  setRobotRooms(entity: string, rooms: string[] | undefined) {
+    this.robotRooms.set(entity, rooms);
+    this.syncRobots();
+    this.animate();
+  }
+
+  /**
+   * Robots that are out cleaning drive the rooms they were sent to, through the doorways (robot-path.ts); in the
+   * dock they sit still. The drive is worked out in plan metres, then turned into the piece's own coordinates
+   * (it may be rotated or scaled).
+   */
+  private syncRobots() {
+    const floor = this.floor;
+    if (!floor) return;
+    for (const [id, { piece, entity, x, y }] of this.pieces) {
+      if (!piece.setPath) continue;
+      if (!piece.cleaning || !entity) {
+        if (this.robotKeys.has(id)) {
+          this.robotKeys.delete(id);
+          piece.setPath(null);
+        }
+        continue;
+      }
+      const rooms = this.robotRooms.get(entity) ?? floor.rooms.map((r) => r.id);
+      const key = rooms.join();
+      if (this.robotKeys.get(id) === key) continue;
+      this.robotKeys.set(id, key);
+      const plan = robotPath(floor, { x, y }, rooms);
+      piece.group.updateMatrixWorld(true);
+      const v = new THREE.Vector3();
+      piece.setPath(plan.map((p) => {
+        piece.group.worldToLocal(v.set(p.x, piece.group.position.y, p.y));
+        return { x: v.x, y: v.z };
+      }));
+    }
   }
 
   /** Cameras that see someone pulse red. */
