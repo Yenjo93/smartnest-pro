@@ -1,5 +1,5 @@
 // A fake Home Assistant for local development: areas, devices, services, the SmartNest WebSocket API and uploads.
-import type { Hass, HassEntity, HassEntityReg, ProConfig } from "../src/types";
+import type { Hass, HassDevice, HassEntity, HassEntityReg, ProConfig } from "../src/types";
 
 const now = () => new Date().toISOString();
 const states: Record<string, HassEntity> = {};
@@ -90,6 +90,31 @@ add("calendar.home", "off", { friendly_name: "Family calendar", message: "Dentis
 add("todo.reminders", "2", { friendly_name: "Waiting reminders" });
 // Remotes page sample: a Tuya Local IR blaster with the Logitech Z906 speakers learned on it.
 add("remote.smart_ir_remote", "on", { friendly_name: "Smart IR Remote" }, "main_hall");
+// An Apple TV (its remote and media player on one device) and a HomePod from the same integration, which the
+// Remotes page leaves out. The poster is drawn here, so the demo needs no picture file.
+const poster =
+  "data:image/svg+xml," +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1d3557"/><stop offset="1" stop-color="#e76f51"/></linearGradient></defs><rect width="120" height="120" fill="url(#g)"/><circle cx="84" cy="38" r="18" fill="#f4d35e" opacity=".9"/><path d="M0 92 L38 58 L64 80 L86 64 L120 92 V120 H0Z" fill="#0b132b" opacity=".75"/></svg>',
+  );
+const atvSources = ["Apple TV", "App\u00a0Store", "Arcade", "Computers", "Disney+", "Fitness", "MBC Shahid", "Music", "Netflix", "Photos", "Podcasts", "Prime Video", "Search", "Settings", "TV", "YouTube", "طيف"];
+add("remote.living_room_omar_apple_tv", "on", { friendly_name: "Living Room OmaR Apple TV" }, "main_hall");
+add("media_player.living_room_omar_apple_tv", "playing", {
+  friendly_name: "Living Room OmaR Apple TV", app_name: "Netflix", app_id: "com.netflix.Netflix", media_title: "Midnight at the Oasis", media_artist: "Season 1 · Episode 3",
+  media_content_type: "video", entity_picture: poster, source_list: atvSources, supported_features: 16437 | 2048,
+}, "main_hall");
+entities["remote.living_room_omar_apple_tv"].device_id = "dev_atv";
+entities["media_player.living_room_omar_apple_tv"].device_id = "dev_atv";
+// ?no_player: an account that may not see the Apple TV's media player (no now playing, no apps).
+if (new URLSearchParams(location.search).has("no_player")) delete states["media_player.living_room_omar_apple_tv"];
+add("remote.living_room_homepod_mini", "on", { friendly_name: "Living Room HomePod mini" }, "main_hall");
+add("media_player.living_room_homepod_mini", "idle", { friendly_name: "Living Room HomePod mini" }, "main_hall");
+entities["remote.living_room_homepod_mini"].device_id = "dev_homepod";
+entities["media_player.living_room_homepod_mini"].device_id = "dev_homepod";
+const devicesList: Record<string, HassDevice> = {
+  dev_atv: { id: "dev_atv", name: "Living Room OmaR Apple TV", name_by_user: "OmaR Apple TV", model: "Apple TV 4K (gen 3)", manufacturer: "Apple", area_id: "main_hall" },
+  dev_homepod: { id: "dev_homepod", name: "Living Room HomePod mini", model: "HomePod Mini", manufacturer: "Apple", area_id: "main_hall" },
+};
 add("binary_sensor.kitchen_motion", "off", { friendly_name: "Kitchen Motion", device_class: "motion" }, "kitchen");
 
 add("climate.master_bedroom", "heat", ac("Bedroom AC", 21, 20.4, 45), "master_bedroom");
@@ -159,6 +184,7 @@ const demoConfig: ProConfig = {
           labels: { input_1: "6 قنوات", input_2: "RCA", input_3: "التلفزيون", input_4: "Optical 2", input_5: "Coaxial" },
           hidden: ["tv_input", "test"],
         },
+        { id: "atv", name: "OmaR Apple TV", entity: "remote.living_room_omar_apple_tv", preset: "apple_tv", kind: "tv", volume: "z906" },
       ],
     },
   },
@@ -297,9 +323,18 @@ function callService(domain: string, service: string, data: Record<string, any> 
     else if (service === "close_cover") set(id, "closed", { current_position: 0 });
     else if (service === "send_command") {
       console.info("mock send_command", JSON.stringify(data));
-      // A remote just sends its code; a robot starts cleaning.
+      // A remote just sends its code; a robot starts cleaning; an Apple TV sleeps, wakes or plays.
       if (domain === "vacuum") set(id, "cleaning");
-    } else if (service === "select_option") set(id, data.option);
+      const player = id === "remote.living_room_omar_apple_tv" ? "media_player.living_room_omar_apple_tv" : undefined;
+      const p = player ? states[player] : undefined;
+      if (player && p) {
+        const command = [].concat(data.command ?? [])[0];
+        if (command === "suspend") set(player, "standby");
+        else if (command === "wakeup") set(player, "idle");
+        else if (command === "play_pause" && p.state !== "standby") set(player, p.state === "playing" ? "paused" : "playing");
+      }
+    } else if (service === "select_source") set(id, "idle", { app_name: String(data.source).replace(/\u00a0/g, " "), media_title: undefined, media_artist: undefined, entity_picture: undefined });
+    else if (service === "select_option") set(id, data.option);
     else if (service === "media_play_pause") set(id, s.state === "playing" ? "paused" : "playing");
     else if (service === "set_fan_speed") set(id, s.state, { fan_speed: data.fan_speed });
     else if (service === "pause") set(id, "paused");
@@ -394,7 +429,11 @@ async function callWS(msg: Record<string, any>): Promise<any> {
     case "smartnest_pro/activity/list": return { events: demoActivity };
     case "smartnest_pro/robot/runs": return { runs: demoRobotRuns };
     // Names only, as the server sends them: the codes never leave Home Assistant.
-    case "smartnest_pro/remotes/list": return { remotes: [{ entity_id: "remote.smart_ir_remote", platform: "tuya_local", devices: { speakers: ["power", "input", "mute", "level", "effect", "volume_up", "volume_down", "input_1", "input_2", "input_3", "input_4", "input_5", "aux", "test", "tv_input"] } }] };
+    case "smartnest_pro/remotes/list": return { remotes: [
+      { entity_id: "remote.living_room_homepod_mini", platform: "apple_tv", devices: {} },
+      { entity_id: "remote.living_room_omar_apple_tv", platform: "apple_tv", devices: {} },
+      { entity_id: "remote.smart_ir_remote", platform: "tuya_local", devices: { speakers: ["power", "input", "mute", "level", "effect", "volume_up", "volume_down", "input_1", "input_2", "input_3", "input_4", "input_5", "aux", "test", "tv_input"] } },
+    ] };
     case "smartnest_pro/door/log": return { events: [{ at: Date.now() / 1000 - 300, kind: "ring", entity: "binary_sensor.front_door", name: null }, { at: Date.now() / 1000 - 3600, kind: "open", entity: "script.unlock_door", name: "Omar" }] };
     case "smartnest_pro/schedule/list": return { schedules: demoSchedules };
     case "smartnest_pro/schedule/add": { const record = { id: crypto.randomUUID(), entity_id: msg.entity_id, at: msg.at, timestamp: Date.parse(msg.at) / 1000 }; demoSchedules.push(record); return record; }
@@ -460,7 +499,7 @@ export function makeHass(onChange: (h: Hass) => void, role: "admin" | "user" = "
     states: { ...states },
     areas: areasList,
     entities,
-    devices: {},
+    devices: devicesList,
     user: { id: "u1", name: params.get("name") ?? "Omar Saadi", is_admin: role === "admin" },
     themes: { darkMode: params.has("dark") },
     language: params.get("lang") ?? "en",

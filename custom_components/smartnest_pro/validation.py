@@ -7,6 +7,8 @@ from typing import Any
 
 # How a card on the Remotes page looks (its icon).
 REMOTE_KINDS = ("remote", "speaker", "tv", "ac", "fan", "light", "projector")
+# Remotes whose buttons come from their integration instead of learned codes; such a card has no learned device.
+REMOTE_PRESETS = ("apple_tv",)
 
 
 def validate_config(config: Any) -> None:
@@ -183,8 +185,9 @@ def validate_config(config: Any) -> None:
                 strings(section.get("entities", []), "page section items")
                 if len(section.get("entities", [])) > 200:
                     fail("Invalid page section items")
-        # The Remotes page (pages.remotes): one card per learned device of a remote entity, with its own button
-        # names and the buttons it leaves out.
+        # The Remotes page (pages.remotes): one card per learned device of a remote entity, or per preset remote
+        # (an Apple TV), with its own button names, the buttons it leaves out, and for a preset the card whose
+        # volume buttons it uses.
         if "remotes" in page:
             if not isinstance(page["remotes"], list) or len(page["remotes"]) > 40:
                 fail("Invalid remotes")
@@ -200,8 +203,14 @@ def validate_config(config: Any) -> None:
                     fail("Invalid remote name")
                 if not isinstance(remote.get("entity"), str) or not re.fullmatch(r"remote\.[a-z0-9_]+", remote["entity"]):
                     fail("Invalid remote entity")
-                if not isinstance(remote.get("device"), str) or not 0 < len(remote["device"]) <= 100:
+                preset = remote.get("preset")
+                if preset is not None and (not isinstance(preset, str) or preset not in REMOTE_PRESETS):
+                    fail("Invalid remote preset")
+                if (preset is None or "device" in remote) and (not isinstance(remote.get("device"), str) or not 0 < len(remote["device"]) <= 100):
                     fail("Invalid remote device")
+                volume = remote.get("volume")
+                if volume is not None and (not isinstance(volume, str) or not 0 < len(volume) <= 40):
+                    fail("Invalid remote volume card")
                 if remote.get("kind", "remote") not in REMOTE_KINDS:
                     fail("Invalid remote kind")
                 labels = remote.get("labels", {})

@@ -20,6 +20,11 @@ export interface HassEntityReg {
 export interface HassDevice {
   id: string;
   name?: string;
+  /** The name the user gave the device in Home Assistant, shown instead of `name`. */
+  name_by_user?: string | null;
+  /** "Apple TV 4K (gen 3)", "HomePod Mini". */
+  model?: string | null;
+  manufacturer?: string | null;
   area_id?: string | null;
 }
 
@@ -174,23 +179,45 @@ export interface ProConfig {
 /** How a remote's card looks: its icon. */
 export type RemoteKind = "remote" | "speaker" | "tv" | "ac" | "fan" | "light" | "projector";
 
-/**
- * One card of the Remotes page: a device learned on an IR/RF remote entity (Tuya Local, Broadlink), whose buttons
- * are the command names learned for it. A tap sends remote.send_command with that device and command.
- */
-export interface RemoteCard {
+/** Remotes the page knows without learned buttons: the integration names the commands itself. */
+export type RemotePreset = "apple_tv";
+
+interface RemoteCardBase {
   id: string;
   name: string;
   /** The remote.* entity that sends the codes. */
   entity: string;
-  /** The learned device on that remote ("speakers", "tv"). */
-  device: string;
   kind?: RemoteKind;
-  /** Button text by command name, instead of the built-in one. */
+  /** Button text by command name (a preset's button key), instead of the built-in one. */
   labels?: Record<string, string>;
-  /** Commands left off the card. */
+  /** Commands (a preset's button keys) left off the card. */
   hidden?: string[];
 }
+
+/**
+ * A device learned on an IR/RF remote entity (Tuya Local, Broadlink), whose buttons are the command names learned
+ * for it. A tap sends remote.send_command with that device and command.
+ */
+export interface LearnedRemoteCard extends RemoteCardBase {
+  /** The learned device on that remote ("speakers", "tv"). */
+  device: string;
+  preset?: undefined;
+  volume?: undefined;
+}
+
+/**
+ * A remote whose buttons are fixed by its integration (the Apple TV's remote entity), so it has no learned device.
+ * `volume` is the id of another card on the page whose volume and mute buttons it uses (the speakers the sound
+ * comes out of); without it, its own volume commands.
+ */
+export interface PresetRemoteCard extends RemoteCardBase {
+  preset: RemotePreset;
+  device?: undefined;
+  volume?: string;
+}
+
+/** One card of the Remotes page. */
+export type RemoteCard = LearnedRemoteCard | PresetRemoteCard;
 
 /** One block of "My page": tiles for any entities, to-do lists, or the night check. */
 export interface CustomSection {

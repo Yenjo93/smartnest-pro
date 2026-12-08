@@ -343,6 +343,17 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
             {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': 'r', 'entity': 'remote.ir', 'device': 'tv', 'labels': ['power']}]}}},
             {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': 'r', 'entity': 'remote.ir', 'device': 'tv', 'hidden': 'power'}]}}},
             {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': 'r', 'entity': 'remote.ir', 'device': 'tv', 'hidden': [7]}]}}},
+            # Preset remotes (an Apple TV): a known preset instead of a learned device, and a card id for the volume.
+            {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': 'r', 'entity': 'remote.atv', 'preset': 'samsung'}]}}},
+            {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': 'r', 'entity': 'remote.atv', 'preset': ['apple_tv']}]}}},
+            {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': 'r', 'entity': 'remote.atv', 'preset': None}]}}},
+            {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': 'r', 'entity': 'remote.atv', 'preset': 'apple_tv', 'device': ''}]}}},
+            {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': 'r', 'entity': 'light.tv', 'preset': 'apple_tv'}]}}},
+            {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': 'r', 'entity': 'remote.atv', 'preset': 'apple_tv', 'volume': 'x' * 41}]}}},
+            {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': 'r', 'entity': 'remote.atv', 'preset': 'apple_tv', 'volume': ''}]}}},
+            {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': 'r', 'entity': 'remote.atv', 'preset': 'apple_tv', 'volume': 7}]}}},
+            {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': 'r', 'entity': 'remote.atv', 'preset': 'apple_tv', 'kind': 'toaster'}]}}},
+            {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': 'r', 'entity': 'remote.atv', 'preset': 'apple_tv', 'hidden': ['menu', 3]}]}}},
         ]
         for config in cases:
             with self.subTest(config=config), self.assertRaises(ValueError):
@@ -382,6 +393,32 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
         ]}
         await self.runtime.async_save_config({'hero': {}, 'settings': {}, 'pages': {'remotes': page}})
         self.assertEqual(self.hass.data[DOMAIN]['config']['pages']['remotes'], page)
+
+    async def test_preset_remote_cards_are_saved_without_a_device(self):
+        page = {'remotes': [
+            {'id': 'z906', 'name': 'سماعات Logitech Z906', 'entity': 'remote.smart_ir_remote', 'device': 'speakers', 'kind': 'speaker'},
+            {'id': 'atv', 'name': 'OmaR Apple TV', 'entity': 'remote.living_room_omar_apple_tv', 'preset': 'apple_tv', 'kind': 'tv',
+             'volume': 'z906', 'hidden': ['skip_backward'], 'labels': {'home': 'التلفزيون'}},
+            {'id': 'atv2', 'entity': 'remote.bedroom_apple_tv', 'preset': 'apple_tv'},
+        ]}
+        await self.runtime.async_save_config({'hero': {}, 'settings': {}, 'pages': {'remotes': page}})
+        self.assertEqual(self.hass.data[DOMAIN]['config']['pages']['remotes'], page)
+
+    async def test_apple_tv_buttons_and_apps_go_through_the_action_path(self):
+        self.registry['remote.living_room_apple_tv'] = types.SimpleNamespace(area_id='kitchen', device_id=None)
+        self.registry['media_player.living_room_apple_tv'] = types.SimpleNamespace(area_id='kitchen', device_id=None)
+        self.hass.states.get = lambda identifier: types.SimpleNamespace(state='on', attributes={})
+        cases = [
+            ('remote', 'send_command', {'entity_id': 'remote.living_room_apple_tv', 'command': 'select', 'delay_secs': 0}),
+            ('remote', 'send_command', {'entity_id': 'remote.living_room_apple_tv', 'command': 'suspend'}),
+            ('remote', 'turn_on', {'entity_id': 'remote.living_room_apple_tv'}),
+            ('media_player', 'select_source', {'entity_id': 'media_player.living_room_apple_tv', 'source': 'App\u00a0Store'}),
+        ]
+        for domain, service, data in cases:
+            with self.subTest(domain=domain, service=service, data=data):
+                result = await self.runtime.action(self.owner, domain, service, data)
+                self.assertTrue(result['success'])
+        self.assertEqual([(c[0], c[1], c[2]) for c in self.calls], cases)
 
     async def test_remote_buttons_go_through_the_action_path_unchanged(self):
         self.registry['remote.smart_ir_remote'] = types.SimpleNamespace(area_id='bedroom', device_id=None)
