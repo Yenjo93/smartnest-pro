@@ -88,6 +88,8 @@ add("counter.washes", "17", { friendly_name: "Washes this month" });
 add("sensor.next_prayer", "Isha 18:42", { friendly_name: "Next prayer" });
 add("calendar.home", "off", { friendly_name: "Family calendar", message: "Dentist", start_time: "2026-12-08 10:30:00" });
 add("todo.reminders", "2", { friendly_name: "Waiting reminders" });
+// Remotes page sample: a Tuya Local IR blaster with the Logitech Z906 speakers learned on it.
+add("remote.smart_ir_remote", "on", { friendly_name: "Smart IR Remote" }, "main_hall");
 add("binary_sensor.kitchen_motion", "off", { friendly_name: "Kitchen Motion", device_class: "motion" }, "kitchen");
 
 add("climate.master_bedroom", "heat", ac("Bedroom AC", 21, 20.4, 45), "master_bedroom");
@@ -144,6 +146,19 @@ const demoConfig: ProConfig = {
         { id: "switches", title: "Switches", kind: "tiles", entities: ["input_select.house_mode", "input_boolean.morning_brief", "input_boolean.vacation_lights", "script.good_night", "lock.front_door", "camera.front"] },
         { id: "later", title: "Waiting", kind: "list", entities: ["todo.reminders"] },
         { id: "night", title: "Before bed", kind: "night_check", entities: [] },
+      ],
+    },
+    remotes: {
+      remotes: [
+        {
+          id: "z906",
+          name: "سماعات Logitech Z906",
+          entity: "remote.smart_ir_remote",
+          device: "speakers",
+          kind: "speaker",
+          labels: { input_1: "6 قنوات", input_2: "RCA", input_3: "التلفزيون", input_4: "Optical 2", input_5: "Coaxial" },
+          hidden: ["tv_input", "test"],
+        },
       ],
     },
   },
@@ -282,7 +297,8 @@ function callService(domain: string, service: string, data: Record<string, any> 
     else if (service === "close_cover") set(id, "closed", { current_position: 0 });
     else if (service === "send_command") {
       console.info("mock send_command", JSON.stringify(data));
-      set(id, "cleaning");
+      // A remote just sends its code; a robot starts cleaning.
+      if (domain === "vacuum") set(id, "cleaning");
     } else if (service === "select_option") set(id, data.option);
     else if (service === "media_play_pause") set(id, s.state === "playing" ? "paused" : "playing");
     else if (service === "set_fan_speed") set(id, s.state, { fan_speed: data.fan_speed });
@@ -377,12 +393,16 @@ async function callWS(msg: Record<string, any>): Promise<any> {
     case "smartnest_pro/config/history": return { versions: demoVersions };
     case "smartnest_pro/activity/list": return { events: demoActivity };
     case "smartnest_pro/robot/runs": return { runs: demoRobotRuns };
+    // Names only, as the server sends them: the codes never leave Home Assistant.
+    case "smartnest_pro/remotes/list": return { remotes: [{ entity_id: "remote.smart_ir_remote", platform: "tuya_local", devices: { speakers: ["power", "input", "mute", "level", "effect", "volume_up", "volume_down", "input_1", "input_2", "input_3", "input_4", "input_5", "aux", "test", "tv_input"] } }] };
     case "smartnest_pro/door/log": return { events: [{ at: Date.now() / 1000 - 300, kind: "ring", entity: "binary_sensor.front_door", name: null }, { at: Date.now() / 1000 - 3600, kind: "open", entity: "script.unlock_door", name: "Omar" }] };
     case "smartnest_pro/schedule/list": return { schedules: demoSchedules };
     case "smartnest_pro/schedule/add": { const record = { id: crypto.randomUUID(), entity_id: msg.entity_id, at: msg.at, timestamp: Date.parse(msg.at) / 1000 }; demoSchedules.push(record); return record; }
     case "smartnest_pro/schedule/cancel": { const i = demoSchedules.findIndex(s => s.id === msg.id); if (i >= 0) demoSchedules.splice(i, 1); return { success: true }; }
     case "smartnest_pro/action":
       if (params.has('fail_action')) throw new Error('Device did not respond');
+      // A slow device (an IR blaster, HomeKit): the call takes a while to come back.
+      if (params.has('slow_action')) await new Promise((resolve) => setTimeout(resolve, 600));
       await callService(msg.domain, msg.service, msg.data);
       demoActivity.unshift({ at: Date.now() / 1000, user: 'u1', domain: msg.domain, service: msg.service, entities: [msg.data.entity_id], success: true });
       return {success:true,confirmation:params.has('unconfirmed_action')?'unconfirmed':['scene','script','button','input_button'].includes(msg.domain)?'accepted':'confirmed',confirmed_entities:params.has('unconfirmed_action')?[]:[].concat(msg.data.entity_id??[]),unconfirmed_entities:params.has('unconfirmed_action')?[].concat(msg.data.entity_id??[]):[]};

@@ -1,8 +1,12 @@
 """SmartNest policy/storage tests with lightweight Home Assistant substitutes."""
 import copy
 import importlib.util
+import json
+import os
 from pathlib import Path
+import shutil
 import sys
+import tempfile
 import types
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -15,6 +19,11 @@ sys.modules.setdefault('smartnest_backend', package)
 spec = importlib.util.spec_from_file_location('smartnest_backend.platform', ROOT / 'custom_components/smartnest_pro/platform.py')
 platform = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(platform)
+# remotes.py imports entity_allowed from the platform module loaded above, not from a second copy.
+sys.modules.setdefault('smartnest_backend.platform', platform)
+spec = importlib.util.spec_from_file_location('smartnest_backend.remotes', ROOT / 'custom_components/smartnest_pro/remotes.py')
+remotes = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(remotes)
 DOMAIN = 'smartnest_pro'
 
 
@@ -321,6 +330,19 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
             {'hero': {}, 'settings': {}, 'pages': {'custom': {'sections': [{'id': 's', 'kind': 'tiles', 'entities': [1]}]}}},
             {'hero': {}, 'settings': {}, 'pages': {'custom': {'title': 5, 'sections': []}}},
             {'hero': {}, 'settings': {}, 'pages': {'custom': {'sections': [{'id': 's', 'title': 5, 'kind': 'tiles', 'entities': []}]}}},
+            {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': 'broken'}}},
+            {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': ['remote.ir']}}},
+            {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': 'r', 'entity': 'light.kitchen', 'device': 'tv'}]}}},
+            {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': 'r', 'entity': 'remote.ir', 'device': ''}]}}},
+            {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': 'r', 'entity': 'remote.ir'}]}}},
+            {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': '', 'entity': 'remote.ir', 'device': 'tv'}]}}},
+            {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': 'r', 'entity': 'remote.ir', 'device': 'tv'}, {'id': 'r', 'entity': 'remote.ir', 'device': 'fan'}]}}},
+            {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': 'r', 'name': 'x' * 81, 'entity': 'remote.ir', 'device': 'tv'}]}}},
+            {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': 'r', 'entity': 'remote.ir', 'device': 'tv', 'kind': 'toaster'}]}}},
+            {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': 'r', 'entity': 'remote.ir', 'device': 'tv', 'labels': {'power': 5}}]}}},
+            {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': 'r', 'entity': 'remote.ir', 'device': 'tv', 'labels': ['power']}]}}},
+            {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': 'r', 'entity': 'remote.ir', 'device': 'tv', 'hidden': 'power'}]}}},
+            {'hero': {}, 'settings': {}, 'pages': {'remotes': {'remotes': [{'id': 'r', 'entity': 'remote.ir', 'device': 'tv', 'hidden': [7]}]}}},
         ]
         for config in cases:
             with self.subTest(config=config), self.assertRaises(ValueError):
@@ -351,6 +373,128 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
                     result = await self.runtime.action(self.owner, domain, service, data)
                     self.assertTrue(result['success'])
         self.assertEqual([(c[0], c[1]) for c in self.calls], [(d, s) for d, s, _ in cases])
+
+    async def test_remote_cards_are_saved(self):
+        page = {'remotes': [
+            {'id': 'z906', 'name': 'سماعات Logitech Z906', 'entity': 'remote.smart_ir_remote', 'device': 'speakers', 'kind': 'speaker',
+             'labels': {'input_1': '6 قنوات', 'input_3': 'التلفزيون'}, 'hidden': ['tv_input', 'test']},
+            {'id': 'tv', 'entity': 'remote.bedroom_rm4', 'device': 'tv'},
+        ]}
+        await self.runtime.async_save_config({'hero': {}, 'settings': {}, 'pages': {'remotes': page}})
+        self.assertEqual(self.hass.data[DOMAIN]['config']['pages']['remotes'], page)
+
+    async def test_remote_buttons_go_through_the_action_path_unchanged(self):
+        self.registry['remote.smart_ir_remote'] = types.SimpleNamespace(area_id='bedroom', device_id=None)
+        self.hass.states.get = lambda identifier: types.SimpleNamespace(state='on', attributes={})
+        data = {'entity_id': 'remote.smart_ir_remote', 'device': 'speakers', 'command': 'volume_up'}
+        result = await self.runtime.action(self.owner, 'remote', 'send_command', data)
+        # The page confirms a press, and keeps a held volume going, only on success.
+        self.assertTrue(result['success'])
+        self.assertEqual(result['confirmation'], 'accepted')
+        self.assertEqual(self.calls, [('remote', 'send_command', data, self.calls[0][3])])
+        # The guest may only use the kitchen: a remote in the bedroom is refused.
+        with self.assertRaises(platform.ActionDenied):
+            await self.runtime.action(self.guest, 'remote', 'send_command', data)
+        self.assertEqual(len(self.calls), 1)
+
+    async def test_guest_layout_drops_remotes_outside_their_rooms(self):
+        self.registry['remote.kitchen_ir'] = types.SimpleNamespace(area_id='kitchen', device_id=None)
+        self.registry['remote.bedroom_ir'] = types.SimpleNamespace(area_id='bedroom', device_id=None)
+        self.config['pages'] = {'remotes': {'remotes': [
+            {'id': 'a', 'name': 'Kitchen radio', 'entity': 'remote.kitchen_ir', 'device': 'radio', 'labels': {'power': 'On'}, 'hidden': ['test']},
+            {'id': 'b', 'name': 'Bedroom TV', 'entity': 'remote.bedroom_ir', 'device': 'tv'},
+        ]}}
+        result = platform.config_for_user(self.hass, self.config, self.guest)
+        self.assertEqual(result['pages']['remotes']['remotes'], [self.config['pages']['remotes']['remotes'][0]])
+
+    def remote_home(self, files):
+        """A config folder with these .storage files, and three remotes: Tuya Local, Broadlink and one without codes."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        if files is not None:
+            os.makedirs(os.path.join(folder, '.storage'))
+            for name, content in files.items():
+                with open(os.path.join(folder, '.storage', name), 'w', encoding='utf-8') as handle:
+                    handle.write(content if isinstance(content, str) else json.dumps(content))
+        self.registry.update({
+            'remote.smart_ir_remote': types.SimpleNamespace(area_id='kitchen', device_id=None, platform='tuya_local', unique_id='ebb76e39e331ea8f14bhha-remote'),
+            'remote.bedroom_rm4': types.SimpleNamespace(area_id='bedroom', device_id=None, platform='broadlink', unique_id='34ea34b43b5a'),
+            'remote.apple_tv': types.SimpleNamespace(area_id='kitchen', device_id=None, platform='apple_tv', unique_id='ATV-1'),
+        })
+        self.hass.states.async_entity_ids = lambda domain: ['remote.smart_ir_remote', 'remote.bedroom_rm4', 'remote.apple_tv'] if domain == 'remote' else []
+        self.hass.config = types.SimpleNamespace(path=lambda *parts: os.path.join(folder, *parts))
+        async def executor(function, *args): return function(*args)
+        self.hass.async_add_executor_job = executor
+
+    TUYA_CODES = {'version': 1, 'minor_version': 1, 'key': 'tuya_local_remote_ebb76e39e331ea8f14bhha_codes', 'data': {
+        'speakers': {'power': 'SECRET-CODE-1', 'volume_up': ['SECRET-CODE-2', 'SECRET-CODE-3'], 'mute': 'SECRET-CODE-4'},
+    }}
+    BROADLINK_CODES = {'version': 1, 'minor_version': 1, 'key': 'broadlink_remote_34ea34b43b5a_codes', 'data': {
+        'tv': {'power': 'JgBQAAABKZIUEhQ3FBIUEhQSFBIUEhQ3', 'channel_up': 'JgBQAAABKZIUNxQ3FBIUEhQ3FBIU'},
+        'fan': {'speed': 'JgBGAAABKZIUEhQSFDcUNxQSFBIUEhQ3'},
+    }}
+
+    async def test_remote_discovery_maps_tuya_local_and_broadlink_and_returns_names_only(self):
+        self.remote_home({
+            'tuya_local_remote_ebb76e39e331ea8f14bhha_codes': self.TUYA_CODES,
+            # The toggle flags beside the codes are never read as buttons.
+            'tuya_local_remote_ebb76e39e331ea8f14bhha_flags': {'version': 1, 'key': 'x', 'data': {'flagged': {'never': 'shown'}}},
+            'broadlink_remote_34ea34b43b5a_codes': self.BROADLINK_CODES,
+            # A code file of a remote Home Assistant no longer has is ignored.
+            'broadlink_remote_aabbccddeeff_codes': {'version': 1, 'key': 'y', 'data': {'gone': {'power': 'JgB'}}},
+            'core.entity_registry': {'data': {}},
+        })
+        result = await remotes.async_list_remotes(self.hass, self.config, self.owner)
+        self.assertEqual(result, [
+            {'entity_id': 'remote.apple_tv', 'platform': 'apple_tv', 'devices': {}},
+            {'entity_id': 'remote.bedroom_rm4', 'platform': 'broadlink', 'devices': {'tv': ['power', 'channel_up'], 'fan': ['speed']}},
+            {'entity_id': 'remote.smart_ir_remote', 'platform': 'tuya_local', 'devices': {'speakers': ['power', 'volume_up', 'mute']}},
+        ])
+        self.assertNotIn('SECRET-CODE', repr(result))
+        self.assertNotIn('JgB', repr(result))
+
+    def test_remote_store_names_follow_each_integration(self):
+        self.assertEqual(remotes.store_id('tuya_local', 'ebb76e39e331ea8f14bhha-remote'), 'ebb76e39e331ea8f14bhha')
+        # A Tuya Local remote with its own name keeps it after "-remote_"; the codes file is still per device.
+        self.assertEqual(remotes.store_id('tuya_local', 'ebb76e39e331ea8f14bhha-remote_ir_remote'), 'ebb76e39e331ea8f14bhha')
+        self.assertIsNone(remotes.store_id('tuya_local', 'ebb76e39e331ea8f14bhha-switch'))
+        self.assertEqual(remotes.store_id('broadlink', '34ea34b43b5a'), '34ea34b43b5a')
+        self.assertIsNone(remotes.store_id('harmony', 'abc'))
+        self.assertIsNone(remotes.store_id('broadlink', None))
+
+    async def test_remote_discovery_skips_unreadable_or_odd_files(self):
+        self.remote_home({
+            'tuya_local_remote_ebb76e39e331ea8f14bhha_codes': '{"version": 1, "data": {"speakers": {"power": "AA"',
+            'broadlink_remote_34ea34b43b5a_codes': {'version': 1, 'data': ['not', 'devices']},
+        })
+        result = await remotes.async_list_remotes(self.hass, self.config, self.owner)
+        self.assertEqual([remote['devices'] for remote in result], [{}, {}, {}])
+        # Odd entries inside a good file are left out; the rest still shows.
+        self.remote_home({'broadlink_remote_34ea34b43b5a_codes': {'version': 1, 'data': {
+            'tv': {'power': 'JgB', 'broken': 5, '': 'JgB'}, 'notes': 'text', 'x' * 101: {'power': 'JgB'},
+        }}})
+        result = await remotes.async_list_remotes(self.hass, self.config, self.owner)
+        self.assertEqual(result[1]['devices'], {'tv': ['power']})
+        # A file over the size cap is not read.
+        with patch.object(remotes, 'MAX_FILE_BYTES', 10):
+            result = await remotes.async_list_remotes(self.hass, self.config, self.owner)
+        self.assertEqual(result[1]['devices'], {})
+        # No storage folder at all.
+        self.remote_home(None)
+        result = await remotes.async_list_remotes(self.hass, self.config, self.owner)
+        self.assertEqual([remote['devices'] for remote in result], [{}, {}, {}])
+
+    async def test_remote_discovery_follows_permissions(self):
+        self.remote_home({'tuya_local_remote_ebb76e39e331ea8f14bhha_codes': self.TUYA_CODES, 'broadlink_remote_34ea34b43b5a_codes': self.BROADLINK_CODES})
+        # The guest has the kitchen only: the Broadlink in the bedroom stays out.
+        result = await remotes.async_list_remotes(self.hass, self.config, self.guest)
+        self.assertEqual([remote['entity_id'] for remote in result], ['remote.apple_tv', 'remote.smart_ir_remote'])
+        self.assertNotIn('channel_up', repr(result))
+        # Home Assistant itself refuses this account.
+        self.assertEqual(await remotes.async_list_remotes(self.hass, self.config, User('denied', False, False)), [])
+        # An expired guest sees nothing.
+        self.config['access']['users']['guest']['guest_until'] = 1
+        self.assertEqual(await remotes.async_list_remotes(self.hass, self.config, self.guest), [])
 
     async def test_restore_preserves_current_access_and_pin_and_snapshots_before_replace(self):
         self.config['settings']['kiosk_pin'] = 'current-pin'

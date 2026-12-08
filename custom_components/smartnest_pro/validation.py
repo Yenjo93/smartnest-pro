@@ -5,6 +5,9 @@ import math
 import re
 from typing import Any
 
+# How a card on the Remotes page looks (its icon).
+REMOTE_KINDS = ("remote", "speaker", "tv", "ac", "fan", "light", "projector")
+
 
 def validate_config(config: Any) -> None:
     """Accept legacy version-one layouts; reject incompatible or unsafe shapes.
@@ -180,6 +183,34 @@ def validate_config(config: Any) -> None:
                 strings(section.get("entities", []), "page section items")
                 if len(section.get("entities", [])) > 200:
                     fail("Invalid page section items")
+        # The Remotes page (pages.remotes): one card per learned device of a remote entity, with its own button
+        # names and the buttons it leaves out.
+        if "remotes" in page:
+            if not isinstance(page["remotes"], list) or len(page["remotes"]) > 40:
+                fail("Invalid remotes")
+            remote_ids = set()
+            for remote in page["remotes"]:
+                if not isinstance(remote, dict):
+                    fail("Invalid remote")
+                identifier = remote.get("id")
+                if not isinstance(identifier, str) or not 0 < len(identifier) <= 40 or identifier in remote_ids:
+                    fail("Remote identifiers must be unique")
+                remote_ids.add(identifier)
+                if not isinstance(remote.get("name", ""), str) or len(remote.get("name", "")) > 80:
+                    fail("Invalid remote name")
+                if not isinstance(remote.get("entity"), str) or not re.fullmatch(r"remote\.[a-z0-9_]+", remote["entity"]):
+                    fail("Invalid remote entity")
+                if not isinstance(remote.get("device"), str) or not 0 < len(remote["device"]) <= 100:
+                    fail("Invalid remote device")
+                if remote.get("kind", "remote") not in REMOTE_KINDS:
+                    fail("Invalid remote kind")
+                labels = remote.get("labels", {})
+                if not isinstance(labels, dict) or len(labels) > 500 or any(len(command) > 100 or not isinstance(label, str) or len(label) > 80 for command, label in labels.items()):
+                    fail("Invalid remote button names")
+                hidden = remote.get("hidden", [])
+                strings(hidden, "hidden remote buttons")
+                if len(hidden) > 500 or any(len(command) > 100 for command in hidden):
+                    fail("Invalid hidden remote buttons")
     if "plan" not in config:
         return
     plan = config["plan"]

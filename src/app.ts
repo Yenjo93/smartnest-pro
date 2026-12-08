@@ -20,6 +20,7 @@ import {
   mdiShieldHomeOutline,
   mdiPlayCircleOutline,
   mdiStarFourPointsOutline,
+  mdiRemoteTv,
   mdiDotsHorizontal,
   mdiLockOutline,
   mdiExitToApp,
@@ -69,12 +70,13 @@ import "./pages/energy-page";
 import "./pages/security-page";
 import "./pages/media-page";
 import { CUSTOM_PAGE, customSections, customTitle } from "./pages/custom-page";
+import { REMOTES_PAGE, remoteCards } from "./pages/remotes-page";
 
 installFonts();
 
 type LicenseStatus = { valid: boolean; reason: string };
 
-type Page = "home" | "rooms" | "climate" | "lights" | "robot" | "family" | "energy" | "security" | "media" | "custom";
+type Page = "home" | "rooms" | "climate" | "lights" | "robot" | "family" | "energy" | "security" | "media" | "custom" | "remotes";
 /** Phone tab bar: these first, the rest under "More". */
 /** Four places only: the plan, the rooms (lights, climate and media are views of it), security, and "more". */
 const ROOM_VIEWS: Page[] = ["rooms", "lights", "climate", "media"];
@@ -888,6 +890,8 @@ export class SmartNestProPanel extends LitElement {
       { page: "media", icon: mdiPlayCircleOutline, label: c.t("media"), show: has("media_player") },
       // "My page" stays out of the menu until it has a section; admins see it while editing, to add the first one.
       { page: CUSTOM_PAGE, icon: mdiStarFourPointsOutline, label: customTitle(c), show: customSections(c.config).length > 0 || (c.editing && c.isAdmin) },
+      // Remotes: out of the menu until a remote is added; admins see it while editing when Home Assistant has a remote.
+      { page: REMOTES_PAGE, icon: mdiRemoteTv, label: c.t("remotes"), show: remoteCards(c.config).length > 0 || (c.editing && c.isAdmin && has("remote")) },
     ];
     const prefs = getPreferences(c.hass);
     const list = items.filter(i => i.show && (!(prefs.simple_mode||c.childMode) || ['home', 'rooms', 'lights', 'climate'].includes(i.page)));
@@ -944,6 +948,8 @@ export class SmartNestProPanel extends LitElement {
         return html`<sn-media-page .ctx=${c}></sn-media-page>`;
       case "custom":
         return html`<sn-custom-page .ctx=${c}></sn-custom-page>`;
+      case "remotes":
+        return html`<sn-remotes-page .ctx=${c}></sn-remotes-page>`;
       default:
         return this.phone ? this.homePhone(c) : this.homeWide(c);
     }

@@ -165,10 +165,31 @@ export interface ProConfig {
     person_chime?: boolean;
   };
   /**
-   * Per page: items taken off it in edit mode (entity ids, or area ids on the Rooms page), their order, and for
-   * "My page" (pages.custom) its name and sections.
+   * Per page: items taken off it in edit mode (entity ids, or area ids on the Rooms page), their order, for
+   * "My page" (pages.custom) its name and sections, and for the Remotes page (pages.remotes) its remotes.
    */
-  pages: Record<string, { hidden?: string[]; order?: string[]; title?: string; sections?: CustomSection[] }>;
+  pages: Record<string, { hidden?: string[]; order?: string[]; title?: string; sections?: CustomSection[]; remotes?: RemoteCard[] }>;
+}
+
+/** How a remote's card looks: its icon. */
+export type RemoteKind = "remote" | "speaker" | "tv" | "ac" | "fan" | "light" | "projector";
+
+/**
+ * One card of the Remotes page: a device learned on an IR/RF remote entity (Tuya Local, Broadlink), whose buttons
+ * are the command names learned for it. A tap sends remote.send_command with that device and command.
+ */
+export interface RemoteCard {
+  id: string;
+  name: string;
+  /** The remote.* entity that sends the codes. */
+  entity: string;
+  /** The learned device on that remote ("speakers", "tv"). */
+  device: string;
+  kind?: RemoteKind;
+  /** Button text by command name, instead of the built-in one. */
+  labels?: Record<string, string>;
+  /** Commands left off the card. */
+  hidden?: string[];
 }
 
 /** One block of "My page": tiles for any entities, to-do lists, or the night check. */

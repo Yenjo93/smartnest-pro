@@ -16,6 +16,7 @@ from homeassistant.helpers.event import async_call_later
 
 from .const import DOMAIN, MAX_CONFIG_BYTES, SIGNAL_CONFIG_UPDATED
 from .platform import ActionDenied, config_for_user, entity_allowed, user_policy, validate_access
+from .remotes import async_list_remotes
 
 
 def require_license(func):
@@ -63,7 +64,7 @@ def ws_license_subscribe(hass, connection, msg):
 
 @callback
 def async_register_commands(hass: HomeAssistant) -> None:
-    for command in (ws_access_get, ws_preferences_get, ws_preferences_save, ws_config_history, ws_action, ws_activity_list, ws_schedule_add, ws_schedule_list, ws_schedule_cancel, ws_door_log, ws_robot_runs):
+    for command in (ws_access_get, ws_preferences_get, ws_preferences_save, ws_config_history, ws_action, ws_activity_list, ws_schedule_add, ws_schedule_list, ws_schedule_cancel, ws_door_log, ws_robot_runs, ws_remotes_list):
         websocket_api.async_register_command(hass, command)
     websocket_api.async_register_command(hass, ws_license_status)
     websocket_api.async_register_command(hass, ws_license_subscribe)
@@ -230,6 +231,15 @@ async def ws_action(hass, connection, msg):
 def ws_robot_runs(hass, connection, msg):
     """The rooms each robot was last sent to by SmartNest, for drawing it on the plan."""
     connection.send_result(msg["id"], {"runs": hass.data[DOMAIN]["platform"].robot_runs})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "smartnest_pro/remotes/list"})
+@websocket_api.async_response
+@require_license
+async def ws_remotes_list(hass, connection, msg):
+    """The remotes this user may see, with the buttons learned on each (names only, never the codes)."""
+    remotes = await async_list_remotes(hass, hass.data[DOMAIN].get("config"), connection.user)
+    connection.send_result(msg["id"], {"remotes": remotes})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "smartnest_pro/door/log"})
