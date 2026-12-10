@@ -37,6 +37,7 @@ const VIEW_ANGLES = { top: 88, high: 66, normal: 52, low: 32, eye: 12 } as const
 type ViewKey = keyof typeof VIEW_ANGLES;
 import { openPlanEditor } from "./editor";
 import { doorSheet, hasDoor } from "../popups/door-view";
+import { consoleSheet } from "../popups/console-view";
 
 const COLORS: [number, number, number][] = [
   [120, 160, 255],
@@ -417,6 +418,12 @@ export class SnFloorplan extends LitElement {
     // The doorbell on the plan opens the door: its camera and the Open buttons.
     if (hit && this.floor?.furniture?.find((f) => f.id === hit.id)?.type === "doorbell" && hasDoor(this.ctx)) {
       this.ctx.showSheet(doorSheet(this.ctx));
+      return;
+    }
+    // A game console opens its own popup: power, a game evening, what's on, trophies. Holding it still opens the ring.
+    const consolePiece = hit ? this.floor?.furniture?.find((f) => f.id === hit.id && f.type === "game_console") : undefined;
+    if (consolePiece?.entity && this.ctx.hass.states[consolePiece.entity]) {
+      this.ctx.showSheet(consoleSheet(this.ctx, consolePiece));
       return;
     }
     if (hit?.entity && this.ctx.hass.states[hit.entity]) {

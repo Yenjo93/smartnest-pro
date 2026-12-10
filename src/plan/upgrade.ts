@@ -1,5 +1,15 @@
 import type { Hass, PlanFloor, PlanRoom } from '../types';
 
+/**
+ * Which piece a tap on the plan picks, from what the ray hit, nearest first. A glow (a sprite) is a fallback: when the
+ * nearest solid hit belongs to a linked piece, that piece gets the tap, so a game console standing in front of the TV's
+ * glow is tapped and not the TV. Otherwise the nearest hit wins, as before (a lamp's glow over a sofa still works the lamp).
+ */
+export function pickHit<T extends { id: string; sprite: boolean; linked: boolean }>(hits: T[]): T | undefined {
+  const solid = hits.find((h) => !h.sprite);
+  return solid?.linked ? solid : hits[0];
+}
+
 export interface DeviceTelemetry { unavailable: boolean; battery?: number; watts?: number }
 /** Registry linkage only: never attach a nearby/ similarly named sensor to the wrong device. */
 export function deviceTelemetry(hass: Hass, entityId: string): DeviceTelemetry {
@@ -36,7 +46,7 @@ export function duplicateRoom(floor: PlanFloor, roomId: string, id: () => string
  const source=floor.rooms.find(r=>r.id===roomId);if(!source)return;
  const dx=source.w+1,dy=0;
  const copied={...source,id:id(),x:source.x+dx,y:source.y+dy,area:undefined,locked:false,...(source.pts?{pts:source.pts.map(p=>({x:p.x+dx,y:p.y+dy}))}:{})};
- const furniture=(floor.furniture??[]).filter(f=>contains(source,f.x,f.y)).map(f=>({...f,id:id(),x:f.x+dx,y:f.y+dy,entity:undefined,source:undefined,locked:false}));
+ const furniture=(floor.furniture??[]).filter(f=>contains(source,f.x,f.y)).map(f=>({...f,id:id(),x:f.x+dx,y:f.y+dy,entity:undefined,source:undefined,game:undefined,locked:false}));
  const walls=(floor.walls??[]).filter(w=>contains(source,w.x1,w.y1)&&contains(source,w.x2,w.y2)).map(w=>({...w,id:id(),x1:w.x1+dx,x2:w.x2+dx,y1:w.y1+dy,y2:w.y2+dy}));
  const doors=floor.doors.filter(d=>{const x=d.x??(d.axis==='h'?d.at:d.line),y=d.y??(d.axis==='h'?d.line:d.at);return typeof x==='number'&&typeof y==='number'&&contains(source,x,y);}).map(d=>({...d,id:id(),...(d.x!==undefined?{x:d.x+dx}:{}),...(d.y!==undefined?{y:d.y+dy}:{}),...(d.line!==undefined?{line:d.line+(d.axis==='h'?dy:dx)}:{}),...(d.at!==undefined?{at:d.at+(d.axis==='h'?dx:dy)}:{})}));
  return {floor:{...floor,rooms:[...floor.rooms,copied],furniture:[...(floor.furniture??[]),...furniture],walls:[...(floor.walls??[]),...walls],doors:[...floor.doors,...doors]},roomId:copied.id};

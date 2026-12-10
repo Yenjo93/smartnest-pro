@@ -568,6 +568,26 @@ export class SnPlanEditor extends LitElement {
               </select>
             </label>`
           : nothing}
+        ${sel.type === "game_console"
+          ? ([["play", "console_play_script", ["script"]], ["today", "console_today_sensor", ["sensor"]], ["week", "console_week_sensor", ["sensor"]]] as const).map(
+              ([key, label, domains]) => html`<label class="field inline grow">
+                <span>${t(label)}</span>
+                <select @change=${(e: Event) => {
+                  const v = (e.target as HTMLSelectElement).value || undefined;
+                  this.setFurn(sel.id, (f) => {
+                    const game = { ...(f.game ?? {}), [key]: v };
+                    if (!v) delete game[key];
+                    f.game = Object.keys(game).length ? game : undefined;
+                  });
+                }}>
+                  <option value="" ?selected=${!sel.game?.[key]}>${t("none")}</option>
+                  ${entityOptions(this.ctx, [...domains]).map(
+                    (id) => html`<option value=${id} ?selected=${id === sel.game?.[key]}>${nameOf(hass, id)} · ${id}</option>`,
+                  )}
+                </select>
+              </label>`,
+            )
+          : nothing}
         <div class="exact-fields">
           <label class="field inline"><span>${this.text("العرض الدقيق (m)", "Exact width (m)")}</span><input type="number" min=${(it?.w ?? 0.5) * scale * 0.25} max=${(it?.w ?? 0.5) * scale * 4} step="0.01" ?disabled=${isLocked(sel)} .value=${width.toFixed(2)} @change=${(event: Event) => { const next = Number((event.target as HTMLInputElement).value); if (Number.isFinite(next) && next > 0) setLen(next / ((it?.w ?? 0.5) * scale)); }}></label>
           ${(["x", "y", "rot"] as const).map(key => html`<label class="field inline"><span>${key === "rot" ? this.text("الزاوية °", "Angle °") : key.toUpperCase() + " (m)"}</span><input type="number" step=${key === "rot" ? "1" : "0.05"} ?disabled=${isLocked(sel)} .value=${String(sel[key] ?? 0)} @change=${(event: Event) => { const value = Number((event.target as HTMLInputElement).value); if (Number.isFinite(value) && Math.abs(value) <= 10000) this.setFurn(sel.id, piece => { piece[key] = key === "rot" ? ((value % 360) + 360) % 360 : value; }); }}></label>`)}

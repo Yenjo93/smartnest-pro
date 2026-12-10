@@ -34,6 +34,20 @@ add("climate.main_hall", "cool", ac("Main Hall AC", 22.5, 22.5, 48), "main_hall"
 add("sensor.main_hall_temperature", "22.5", { friendly_name: "Main Hall Temperature", device_class: "temperature", unit_of_measurement: "°C" }, "main_hall");
 add("sensor.main_hall_humidity", "48", { friendly_name: "Main Hall Humidity", device_class: "humidity", unit_of_measurement: "%" }, "main_hall");
 add("sensor.main_hall_people", "2", { friendly_name: "Main Hall People" }, "main_hall");
+// A game console (PS5-MQTT) and its PlayStation Network account, for the game console piece on the plan.
+add("switch.ps5_power", "on", { friendly_name: "PS5" }, "main_hall");
+add("sensor.ps5_activity", "playing", { friendly_name: "PS5 activity", power: "AWAKE", device_status: "online", activity: "playing" }, "main_hall");
+add("sensor.demo_gamer_now_playing", "Astro Bot", { friendly_name: "demo_gamer Now playing" });
+add("image.demo_gamer_now_playing", "2026-12-10T20:00:00+00:00", { friendly_name: "demo_gamer Now playing", entity_picture: "/docs/images/dashboard-floorplan-ar.jpg" });
+add("sensor.demo_gamer_trophy_level", "26", { friendly_name: "demo_gamer Trophy level" });
+add("sensor.demo_gamer_next_level", "75", { friendly_name: "demo_gamer Next level", unit_of_measurement: "%" });
+add("sensor.demo_gamer_platinum_trophies", "0", { friendly_name: "demo_gamer Platinum trophies" });
+add("sensor.demo_gamer_gold_trophies", "2", { friendly_name: "demo_gamer Gold trophies" });
+add("sensor.demo_gamer_silver_trophies", "14", { friendly_name: "demo_gamer Silver trophies" });
+add("sensor.demo_gamer_bronze_trophies", "63", { friendly_name: "demo_gamer Bronze trophies" });
+add("script.game_night", "off", { friendly_name: "Game night" });
+add("sensor.ps5_played_today", "1.6", { friendly_name: "PS5 played today", unit_of_measurement: "h" });
+add("sensor.ps5_played_week", "7.25", { friendly_name: "PS5 played this week", unit_of_measurement: "h" });
 add("media_player.oled_tv", "on", { friendly_name: "Smart OLED TV 65\"", device_class: "tv", volume_level: 0.3, supported_features: 16437 | 384, app_name: "Netflix" }, "main_hall");
 add("media_player.sonos_era", "playing", {
   friendly_name: "Sonos Era 300", volume_level: 0.55, supported_features: 16437 | 128 | 256, media_title: "Weightless", media_artist: "Marconi Union",
@@ -220,6 +234,7 @@ const demoConfig: ProConfig = {
           { id: "f8", type: "curtain", x: 0.08, y: 2.5, rot: 90, entity: "cover.main_hall_curtain" },
           { id: "f9", type: "robot", x: 5.4, y: 3.2, rot: 0, entity: "vacuum.cleanbot" },
           { id: "f10", type: "speaker", x: 4.2, y: 0.3, rot: 0, entity: "media_player.sonos_era" },
+          { id: "f_ps5", type: "game_console", x: 3.3, y: 0.3, rot: 0, entity: "switch.ps5_power", game: { play: "script.game_night", today: "sensor.ps5_played_today", week: "sensor.ps5_played_week" } },
           { id: "f11", type: "plant", x: 6.6, y: 4.6, rot: 0 },
           { id: "f12", type: "bookshelf", x: 6.8, y: 1.6, rot: 270 },
           { id: "f13", type: "counter", x: 9.0, y: 0.33, rot: 0 },
@@ -293,6 +308,8 @@ function set(id: string, state: string, attrs: Record<string, any> = {}) {
   const s = states[id];
   if (!s) return;
   states[id] = { ...s, state, attributes: { ...s.attributes, ...attrs }, last_updated: now() };
+  // The game console's PS5-MQTT activity sensor follows its power switch.
+  if (id === "switch.ps5_power") set("sensor.ps5_activity", state === "on" ? "idle" : "none", { power: state === "on" ? "AWAKE" : "STANDBY" });
 }
 
 function callService(domain: string, service: string, data: Record<string, any> = {}) {

@@ -9,7 +9,7 @@ import { robotPath } from "./robot-path";
 import { TEXTURE_METRES, finishFor, finishes } from "./floor-textures";
 import { item, pieceZ } from "./catalog";
 import type { RoomLive } from "./live";
-import { temperatureColor, validCamera, type CameraSnapshot } from "./upgrade";
+import { pickHit, temperatureColor, validCamera, type CameraSnapshot } from "./upgrade";
 
 interface Colors {
   floor: string;
@@ -603,15 +603,16 @@ export class PlanScene {
     const ndc = new THREE.Vector2((px / this.size.w) * 2 - 1, -(py / this.size.h) * 2 + 1);
     const ray = new THREE.Raycaster();
     ray.setFromCamera(ndc, this.camera);
+    const hits: { id: string; sprite: boolean; linked: boolean }[] = [];
     for (const hit of ray.intersectObject(this.furnitureRoot, true)) {
       let o: THREE.Object3D | null = hit.object;
       while (o && !o.userData.furnitureId) o = o.parent;
-      if (o && (o as THREE.Sprite).isSprite !== true) {
-        const id = o.userData.furnitureId as string;
-        return { id, entity: this.pieces.get(id)?.entity };
-      }
+      if (!o || (o as THREE.Sprite).isSprite === true) continue;
+      const id = o.userData.furnitureId as string;
+      hits.push({ id, sprite: (hit.object as THREE.Sprite).isSprite === true, linked: !!this.pieces.get(id)?.entity });
     }
-    return undefined;
+    const pick = pickHit(hits);
+    return pick && { id: pick.id, entity: this.pieces.get(pick.id)?.entity };
   }
 
   /** Where a piece stands, in plan metres. */

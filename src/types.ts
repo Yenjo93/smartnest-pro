@@ -298,6 +298,33 @@ export interface PlanFurniture {
   stretch?: number;
   /** Screens: a camera showing what's on it (a TV capture card), drawn on the screen while it's on. */
   source?: string;
+  /**
+   * Game consoles: the other entities the console's popup shows. Any left out is found by itself (the PS5-MQTT
+   * activity sensor beside the power switch, the PlayStation Network account sensors); a part whose entity
+   * doesn't exist is left off the popup.
+   */
+  game?: GameLinks;
+}
+
+/** What a game console's popup shows besides its power: every field is an entity id. */
+export interface GameLinks {
+  /** Awake or in rest, from its `power` attribute (PS5-MQTT's activity sensor). */
+  activity?: string;
+  /** A script that starts a game evening (wakes the console, the TV, sets the lights); run with `action: "on"`. */
+  play?: string;
+  /** What's being played: its title (a sensor) and its cover (an image entity). */
+  title?: string;
+  art?: string;
+  /** Trophy level and the percentage to the next one. */
+  level?: string;
+  next?: string;
+  platinum?: string;
+  gold?: string;
+  silver?: string;
+  bronze?: string;
+  /** Hours played today and this week (history_stats sensors). */
+  today?: string;
+  week?: string;
 }
 
 export interface PlanFloor {
