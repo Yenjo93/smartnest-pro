@@ -4,6 +4,7 @@
 // Every piece is built around its footprint centre at y = 0. Ceiling pieces are built hanging DOWN from y = 0
 // (the scene puts that at the ceiling). The front of a piece faces +z.
 import * as THREE from "three";
+import { buildSmart, consoleTower } from "./furniture-smart";
 import { along } from "./robot-path";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { HassEntity, Palette } from "../types";
@@ -1572,12 +1573,8 @@ export function buildPiece(type: string, m: Mats, env: BuildEnv): Piece {
       });
       return smart(g, { glows: leds, color: "#7dff9a", intensity: 1.6, loop: (t) => leds.forEach((l, i) => (l.emissiveIntensity = Math.sin(t * 7 + i * 1.3) > -0.3 ? 1.6 : 0.2)) });
     }
-    case "game_console": {
-      add(g, rb(0.28, 0.06, 0.18, 0.02), m.white, 0, 0.03, 0);
-      const strip = emissive("#222222");
-      add(g, new THREE.BoxGeometry(0.2, 0.004, 0.004), strip, 0, 0.061, 0.06, false);
-      return glowing(g, [strip], "#7fb6ff");
-    }
+    case "game_console":
+      return consoleTower(m);
     case "filing_cabinet":
       add(g, rb(0.45, 0.7, 0.6, 0.02), m.metal, 0, 0.35, 0);
       for (let i = 0; i < 3; i++) add(g, new THREE.BoxGeometry(0.16, 0.02, 0.02), m.black, 0, 0.15 + i * 0.22, 0.31, false);
@@ -1668,7 +1665,7 @@ export function buildPiece(type: string, m: Mats, env: BuildEnv): Piece {
       add(g, rb(0.08, 0.04, 0.2, 0.02), m.black, 0, 0.8, -0.15);
       return still(g);
     default: {
-      const extra = buildExtra(type, m, env) ?? buildMore(type, m);
+      const extra = buildExtra(type, m, env) ?? buildMore(type, m) ?? buildSmart(type, m);
       if (extra) return extra;
       add(g, rb(0.5, 0.4, 0.5, 0.05), m.fabric2, 0, 0.2, 0);
       return still(g);

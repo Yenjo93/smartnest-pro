@@ -24,6 +24,7 @@ import {
 } from "@mdi/js";
 import { CATALOG, CATEGORIES, PICTURE_TYPES, item, itemName, pieceZ, type Category } from "./catalog";
 import { entityOptions, fieldStyles } from "../ui/fields";
+import "../ui/entity-search";
 import { areas, entitiesIn, nameOf } from "../ha";
 import type { Ctx } from "../ctx";
 import type { PlanFloor, PlanPoint, PlanRoom } from "../types";
@@ -531,17 +532,16 @@ export class SnPlanEditor extends LitElement {
           <button aria-label="+15°" @click=${() => this.rotateFurniture(15)}>${icon(mdiRotateRight, 18)}</button>
         </div>
         ${it?.domains
-          ? html`<label class="field inline grow">
+          ? html`<div class="field inline grow">
               <span>${t("link_device")}</span>
-              <select @change=${(e: Event) => {
-                const v = (e.target as HTMLSelectElement).value || undefined;
-                this.setFurn(sel.id, (f) => (f.entity = v));
-              }}>
-                <option value="" ?selected=${!sel.entity}>${t("none")}</option>
-                ${sel.entity && !hass.states[sel.entity] ? html`<option value=${sel.entity} selected disabled>${this.text("جهاز غير موجود", "Missing device")}: ${sel.entity}</option>` : nothing}
-                ${opts.map((id) => html`<option value=${id} ?selected=${id === sel.entity}>${nameOf(hass, id)} · ${id}</option>`)}
-              </select>
-            </label>`
+              <sn-entity-search
+                .choices=${opts.map((id) => ({ id, name: nameOf(hass, id) }))}
+                .value=${sel.entity}
+                .placeholder=${this.text("دوّر على جهاز بالاسم…", "Search devices by name…")}
+                .none=${t("none")}
+                @pick=${(e: CustomEvent<string | undefined>) => this.setFurn(sel.id, (f) => (f.entity = e.detail))}
+              ></sn-entity-search>
+            </div>`
           : nothing}
         ${it?.domains && !sel.entity
           ? (() => {

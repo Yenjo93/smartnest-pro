@@ -4,6 +4,10 @@ import { mdiClose } from "@mdi/js";
 import type { Ctx } from "../ctx";
 import { domainOf, nameOf } from "../ha";
 import { icon } from "./icon";
+import "./entity-search";
+
+const choices = (ctx: Ctx, ids: string[]) => ids.map((id) => ({ id, name: nameOf(ctx.hass, id) }));
+const searchText = (ctx: Ctx) => (ctx.lang === "ar" ? "دوّر بالاسم…" : "Search by name…");
 
 export const fieldStyles = css`
   .field-hint { font-size: 11px; line-height: 1.7; color: var(--sn-text-dim); }
@@ -93,14 +97,16 @@ export function entityField(
   options: string[],
   onChange: (v: string | undefined) => void,
 ) {
-  return html`<label class="field">
+  return html`<div class="field">
     <span>${label}</span>
-    <select @change=${(e: Event) => onChange((e.target as HTMLSelectElement).value || undefined)}>
-      <option value="" ?selected=${!value}>${ctx.t("none")}</option>
-      ${value && !options.includes(value) ? html`<option value=${value} selected>${value}</option>` : nothing}
-      ${options.map((id) => html`<option value=${id} ?selected=${id === value}>${nameOf(ctx.hass, id)} · ${id}</option>`)}
-    </select>
-  </label>`;
+    <sn-entity-search
+      .choices=${choices(ctx, options)}
+      .value=${value}
+      .placeholder=${searchText(ctx)}
+      .none=${ctx.t("none")}
+      @pick=${(e: CustomEvent<string | undefined>) => onChange(e.detail)}
+    ></sn-entity-search>
+  </div>`;
 }
 
 export function multiField(ctx: Ctx, label: string, values: string[], options: string[], onChange: (v: string[]) => void) {
@@ -118,16 +124,12 @@ export function multiField(ctx: Ctx, label: string, values: string[], options: s
           )}
         </div>`
       : nothing}
-    <select
-      @change=${(e: Event) => {
-        const sel = e.target as HTMLSelectElement;
-        if (sel.value) onChange([...values, sel.value]);
-        sel.value = "";
-      }}
-    >
-      <option value="" selected>${ctx.t("choose")}</option>
-      ${options.filter((id) => !values.includes(id)).map((id) => html`<option value=${id}>${nameOf(ctx.hass, id)} · ${id}</option>`)}
-    </select>
+    <sn-entity-search
+      multi
+      .choices=${choices(ctx, options.filter((id) => !values.includes(id)))}
+      .placeholder=${`${ctx.t("choose")} · ${searchText(ctx)}`}
+      @pick=${(e: CustomEvent<string | undefined>) => e.detail && onChange([...values, e.detail])}
+    ></sn-entity-search>
   </div>`;
 }
 

@@ -82,6 +82,26 @@ export const CATALOG: CatalogItem[] = [
   it("router", "smart", "Wi-Fi router", "راوتر", I.mdiRouterWireless, 0.25, 0.15, { domains: [...SW, "binary_sensor", "device_tracker"], z: 0.37 }),
   it("pet_feeder", "smart", "Pet feeder", "أكل الحيوان", I.mdiDogSide, 0.3, 0.3, { domains: SW }),
   it("aquarium", "smart", "Aquarium", "حوض سمك", I.mdiFishbowlOutline, 1.2, 0.45, { domains: L }),
+  // 0.26: more lights and smart things
+  it("wall_sconce", "smart", "Wall light", "ضو حيط", I.mdiWallSconceRoundVariant, 0.16, 0.1, { domains: L, z: 0.65 }),
+  it("pendant_cluster", "smart", "Pendant cluster", "ثلاث ضوايات معلّقة", I.mdiCeilingLightMultiple, 0.6, 0.2, { domains: L, mount: "ceiling" }),
+  it("track_light", "smart", "Track lights", "سبوتات على سكة", I.mdiTrackLight, 1.2, 0.12, { domains: L, mount: "ceiling" }),
+  it("led_panel", "smart", "LED panel", "بانل LED", I.mdiCeilingLight, 0.6, 0.6, { domains: L, mount: "ceiling" }),
+  it("arc_lamp", "smart", "Arc floor lamp", "لمبادير قوس", I.mdiFloorLamp, 0.4, 0.9, { domains: L }),
+  it("globe_lamp", "smart", "Globe lamp", "أباجورة كرة", I.mdiLightbulbOnOutline, 0.26, 0.26, { domains: L, z: 0.37 }),
+  it("light_bars", "smart", "Light bars", "بارات إضاءة", I.mdiLightbulbGroupOutline, 0.55, 0.1, { domains: L, z: 0.3 }),
+  it("hex_panels", "smart", "Light panels (hex)", "بانلات إضاءة سداسية", I.mdiHexagonMultipleOutline, 0.7, 0.05, { domains: L, z: 0.6 }),
+  it("neon_sign", "smart", "Neon sign", "لوحة نيون", I.mdiStringLights, 0.8, 0.05, { domains: L, z: 0.6 }),
+  it("smart_mirror", "smart", "Lit mirror", "مراية بضو", I.mdiMirrorRectangle, 0.62, 0.04, { domains: L, z: 0.55 }),
+  it("game_controller", "smart", "Game controller", "يد تحكم", I.mdiMicrosoftXboxController, 0.16, 0.1, { domains: [...SW, ...MEDIA], z: 0.25 }),
+  it("gaming_pc", "smart", "Gaming PC", "كمبيوتر ألعاب", I.mdiDesktopTower, 0.22, 0.45, { domains: [...SW, "sensor", "binary_sensor"] }),
+  it("streaming_box", "smart", "Streaming box", "جهاز ستريم", I.mdiCastVariant, 0.1, 0.1, { domains: MEDIA, z: 0.3 }),
+  it("smart_display", "smart", "Smart display", "شاشة ذكية", I.mdiTabletDashboard, 0.22, 0.12, { domains: MEDIA, z: 0.37 }),
+  it("motion_sensor", "smart", "Motion sensor", "حسّاس حركة", I.mdiMotionSensor, 0.07, 0.04, { domains: ["binary_sensor"], z: 0.75 }),
+  it("door_sensor", "smart", "Door / window sensor", "حسّاس باب", I.mdiDoorOpen, 0.07, 0.03, { domains: ["binary_sensor"], z: 0.5 }),
+  it("mesh_node", "smart", "Wi-Fi mesh node", "راوتر ميش", I.mdiAccessPointNetwork, 0.12, 0.12, { domains: ["device_tracker", "sensor", "binary_sensor", ...SW] }),
+  it("air_fryer", "smart", "Air fryer", "قلّاية هوائية", I.mdiPotSteamOutline, 0.3, 0.3, { domains: SW, z: 0.47 }),
+  it("dehumidifier", "smart", "Dehumidifier", "مزيل رطوبة", I.mdiAirHumidifierOff, 0.32, 0.22, { domains: ["humidifier", ...SW] }),
 
   // ---------- Living ----------
   it("sofa", "living", "Sofa", "كنباية", I.mdiSofaOutline, 2.1, 0.9),
@@ -171,7 +191,7 @@ export const CATALOG: CatalogItem[] = [
   it("laptop", "office", "Laptop", "لابتوب", I.mdiLaptop, 0.35, 0.25, { domains: [...SW, "binary_sensor"], z: 0.54 }),
   it("printer", "office", "Printer", "طابعة", I.mdiPrinter, 0.45, 0.4, { domains: [...SW, "sensor"], z: 0.37 }),
   it("server_rack", "office", "Server rack", "سيرفر", I.mdiServer, 0.6, 0.8, { domains: SW }),
-  it("game_console", "office", "Game console", "بلايستيشن", I.mdiGamepadVariantOutline, 0.3, 0.2, { domains: [...SW, ...MEDIA], z: 0.3 }),
+  it("game_console", "office", "Game console", "بلايستيشن", I.mdiGamepadVariantOutline, 0.14, 0.26, { domains: [...SW, ...MEDIA], z: 0.3 }),
   it("filing_cabinet", "office", "Filing cabinet", "خزانة ملفات", I.mdiFileCabinet, 0.45, 0.6),
 
   // ---------- Outdoor & garage ----------

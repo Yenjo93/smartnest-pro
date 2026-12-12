@@ -25,6 +25,7 @@ import {
   mdiDotsHorizontal,
   mdiSofaSingleOutline,
   mdiCheck,
+  mdiLinkVariant,
 } from "@mdi/js";
 import { CATALOG, CATEGORIES, item, type Category } from "./catalog";
 import { FINISHES, finishOf } from "./floor-finishes";
@@ -75,6 +76,19 @@ const writePref = (k: string, v: string) => {
 const colorModeCount = (ring: string | undefined, id: string, normal: number) => (ring === `${id}|color` ? COLORS.length : normal);
 
 /** The Home hero: the house as a live 3D plan. */
+/** Words a piece can be found by: its names, its kind, and what it does (every light answers to "ضو"). */
+const TAGS: Record<string, string> = {
+  light: "light lamp ضو ضوء اضاءة إضاءة لمبة",
+  media_player: "tv media screen تلفزيون شاشة ميديا",
+  climate: "ac air مكيف تكييف",
+  fan: "fan مروحة",
+  binary_sensor: "sensor حساس حسّاس",
+  cover: "cover blind ستارة برداية",
+};
+function searchText(c: (typeof CATALOG)[number]) {
+  return `${c.name.en} ${c.name.ar} ${c.type.replace(/_/g, " ")} ${(c.domains ?? []).map((d) => TAGS[d] ?? "").join(" ")}`.toLowerCase();
+}
+
 @customElement("sn-floorplan")
 export class SnFloorplan extends LitElement {
   @property({ attribute: false }) ctx!: Ctx;
@@ -110,6 +124,11 @@ export class SnFloorplan extends LitElement {
   @state() private arrangeRoom?: string;
   @state() private addMenu = false;
   @state() private addCat: Category = "living";
+  @state() private addQuery = "";
+  /** A piece picked from the shelf, waiting for a tap on the plan to say where it goes. */
+  @state() private placing?: string;
+  @state() private linkMenu = false;
+  @state() private linkQuery = "";
   /** When on, tapping a device glides to it and opens its controls instead of switching it. Per screen. */
   @state() private tapZoom = readPref("sn-plan-tapzoom") === "1";
   @state() private view: ViewKey = ((readPref("sn-plan-view") as ViewKey) in VIEW_ANGLES ? readPref("sn-plan-view") : "normal") as ViewKey;
@@ -260,9 +279,9 @@ export class SnFloorplan extends LitElement {
 
   updated() {
     // Leaving edit mode drops whatever was picked for arranging.
-    if (!this.ctx.editing && (this.arrangePiece || this.arrangeRoom || this.addMenu)) {
-      this.arrangePiece = this.arrangeRoom = undefined;
-      this.addMenu = false;
+    if (!this.ctx.editing && (this.arrangePiece || this.arrangeRoom || this.addMenu || this.placing || this.linkMenu)) {
+      this.arrangePiece = this.arrangeRoom = this.placing = undefined;
+      this.addMenu = this.linkMenu = false;
       this.scene?.select(undefined);
     }
     if (!this.timerFetched && this.ctx?.hass && !this.pick) { this.timerFetched=true; void this.refreshTimers(); }
@@ -500,13 +519,11 @@ export class SnFloorplan extends LitElement {
     });
   }
 
-  /** Adds a piece in the middle of the picked room, or of the view. */
-  private addPiece(type: string) {
+  /** Drops a piece where the plan was tapped. */
+  private addPiece(type: string, at: { x: number; y: number }) {
     const scene = this.scene, floor = this.floor;
     if (!scene || !floor) return;
-    const room = floor.rooms.find((r) => r.id === this.arrangeRoom);
-    const host = this.renderRoot.querySelector(".canvas")!.getBoundingClientRect();
-    const at = room ? innerPoint(room) : scene.unproject(host.width / 2, host.height / 2);
+    this.placing = undefined;
     const id = newId();
     this.editFloor((f) => (f.furniture ??= []).push({ id, type, x: Math.round(at.x * 20) / 20, y: Math.round(at.y * 20) / 20, rot: 0 }));
     this.addMenu = false;
@@ -534,6 +551,9 @@ export class SnFloorplan extends LitElement {
           ${options.map((o) => html`<option value=${o.type} ?selected=${o.type === f.type}>${o.name[lang]}</option>`)}
         </select>
       </label>
+      ${cat?.domains
+        ? html`<button class=${f.entity ? "linked" : ""} title=${f.entity ? nameOf(this.ctx.hass, f.entity) : this.text("اربط جهاز", "Link a device")} @click=${() => ((this.linkMenu = !this.linkMenu), (this.linkQuery = ""))}>${icon(mdiLinkVariant, 18)}</button>`
+        : nothing}
       <button title=${this.text("نسخة", "Duplicate")} @click=${() => this.duplicatePiece(f.id)}>${icon(mdiContentCopy, 18)}</button>
       <button class="danger" title=${this.text("احذف", "Delete")} @click=${() => this.deletePiece(f.id)}>${icon(mdiDeleteOutline, 18)}</button>
       <button title=${this.text("إعدادات أكثر", "More settings")} @click=${() => openPlanEditor(this.ctx)}>${icon(mdiDotsHorizontal, 18)}</button>
@@ -562,19 +582,74 @@ export class SnFloorplan extends LitElement {
     </div>`;
   }
 
-  /** The furniture shelf: pick a kind, tap a piece to drop it in. */
+  /** The furniture shelf: search or pick a kind, then tap where the piece goes on the plan. */
   private addPanel() {
+    if (this.placing) {
+      const cat = item(this.placing);
+      return html`<div class="ui arrange-hint placing" @pointerdown=${(e: Event) => e.stopPropagation()}>
+        ${cat ? icon(cat.icon, 18) : nothing}${this.text(`اكبس على المخطط وين بدك تحط ${cat?.name.ar ?? ""}`, `Tap the plan where the ${cat?.name.en ?? "piece"} goes`)}
+        <button class="fb-close" @click=${() => (this.placing = undefined)}>${icon(mdiClose, 16)}</button>
+      </div>`;
+    }
     if (!this.addMenu) return nothing;
     const lang = this.ctx.lang;
+    const q = this.addQuery.trim().toLowerCase();
+    const list = q
+      ? CATALOG.filter((c) => searchText(c).includes(q))
+      : CATALOG.filter((c) => c.category === this.addCat);
     return html`<div class="ui add-panel" @pointerdown=${(e: Event) => e.stopPropagation()}>
-      <div class="cats">
-        ${CATEGORIES.map((c) => html`<button class=${c.key === this.addCat ? "on" : ""} @click=${() => (this.addCat = c.key)}>${c.name[lang]}</button>`)}
-        <button class="fb-close" @click=${() => (this.addMenu = false)}>${icon(mdiClose, 16)}</button>
+      <div class="search-row">
+        <input type="search" .value=${this.addQuery} placeholder=${this.text("دوّر على قطعة… (كنباية، ضو، بلايستيشن)", "Search pieces… (sofa, light, console)")}
+          @input=${(e: Event) => (this.addQuery = (e.target as HTMLInputElement).value)} />
+        <button class="fb-close" @click=${() => ((this.addMenu = false), (this.addQuery = ""))}>${icon(mdiClose, 16)}</button>
       </div>
+      ${q
+        ? nothing
+        : html`<div class="cats">
+            ${CATEGORIES.map((c) => html`<button class=${c.key === this.addCat ? "on" : ""} @click=${() => (this.addCat = c.key)}>${c.name[lang]}</button>`)}
+          </div>`}
       <div class="items">
-        ${CATALOG.filter((c) => c.category === this.addCat).map(
-          (c) => html`<button @click=${() => this.addPiece(c.type)}>${icon(c.icon, 22)}<span>${c.name[lang]}</span></button>`,
-        )}
+        ${list.length
+          ? list.map(
+              (c) => html`<button @click=${() => ((this.placing = c.type), (this.addMenu = false), (this.addQuery = ""), (this.arrangePiece = undefined), this.scene?.select(undefined))}>
+                ${icon(c.icon, 22)}<span>${c.name[lang]}</span>
+              </button>`,
+            )
+          : html`<p class="none">${this.text("ما في نتائج", "Nothing found")}</p>`}
+      </div>
+    </div>`;
+  }
+
+  /** Links the picked piece to a device: only the kinds it can show, searchable by name or entity id. */
+  private linkPanel(floor: PlanFloor) {
+    const f = floor.furniture?.find((x) => x.id === this.arrangePiece);
+    if (!this.linkMenu || !f) return nothing;
+    const domains = item(f.type)?.domains ?? [];
+    const q = this.linkQuery.trim().toLowerCase();
+    const states = this.ctx.hass.states;
+    const list = Object.keys(states)
+      .filter((id) => domains.includes(domainOf(id)))
+      .map((id) => ({ id, name: nameOf(this.ctx.hass, id) }))
+      .filter((e) => !q || `${e.name} ${e.id}`.toLowerCase().includes(q))
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .slice(0, 80);
+    return html`<div class="ui add-panel" @pointerdown=${(e: Event) => e.stopPropagation()}>
+      <div class="search-row">
+        <input type="search" autofocus .value=${this.linkQuery} placeholder=${this.text("دوّر على جهاز بالاسم…", "Search devices by name…")}
+          @input=${(e: Event) => (this.linkQuery = (e.target as HTMLInputElement).value)} />
+        <button class="fb-close" @click=${() => ((this.linkMenu = false), (this.linkQuery = ""))}>${icon(mdiClose, 16)}</button>
+      </div>
+      <div class="entities">
+        ${f.entity
+          ? html`<button class="unlink" @click=${() => (this.setPiece(f.id, (p) => (p.entity = undefined)), (this.linkMenu = false))}>${this.text("فك الربط", "Unlink")} · ${nameOf(this.ctx.hass, f.entity)}</button>`
+          : nothing}
+        ${list.length
+          ? list.map(
+              (e) => html`<button class=${e.id === f.entity ? "on" : ""} @click=${() => (this.setPiece(f.id, (p) => (p.entity = e.id)), (this.linkMenu = false), (this.linkQuery = ""))}>
+                ${icon(entityIcon(e.id, states[e.id]), 18)}<span><b>${e.name}</b><small>${e.id}</small></span>
+              </button>`,
+            )
+          : html`<p class="none">${domains.length ? this.text("ما في أجهزة مناسبة", "No matching devices") : this.text("هالقطعة ما بتنربط بجهاز", "This piece doesn't link to a device")}</p>`}
       </div>
     </div>`;
   }
@@ -602,9 +677,15 @@ export class SnFloorplan extends LitElement {
       this.ring = undefined;
       return;
     }
+    if (this.arranging && this.placing) {
+      const p = this.planPoint(e);
+      this.addPiece(this.placing, p);
+      return;
+    }
     if (this.arranging) {
       const hit = this.pickAt(e);
       this.addMenu = false;
+      this.linkMenu = false;
       if (hit) {
         this.arrangePiece = hit.id;
         this.arrangeRoom = undefined;
@@ -993,8 +1074,8 @@ export class SnFloorplan extends LitElement {
 
       ${this.heatmap&&!this.pick?html`<div class="heatmap-legend">${this.text("حرارة الغرف: أزرق بارد ≤16°C · أحمر دافئ ≥30°C. بلا لون عند غياب قراءة بوحدة معروفة.","Room temperature: blue cool ≤16°C · red warm ≥30°C. No color without a known-unit reading.")}</div>`:nothing}
       ${this.arranging && floor
-        ? html`${this.pieceBar(floor)}${this.floorBar(floor)}${this.addPanel()}
-          ${!this.arrangePiece && !this.arrangeRoom && !this.addMenu
+        ? html`${this.pieceBar(floor)}${this.floorBar(floor)}${this.addPanel()}${this.linkPanel(floor)}
+          ${!this.arrangePiece && !this.arrangeRoom && !this.addMenu && !this.placing
             ? html`<div class="ui arrange-hint">${this.text("اضغط على قطعة لتحرّكها أو تغيّرها، أو على غرفة لتختار أرضيتها", "Tap a piece to move or change it, or a room to pick its floor")}</div>`
             : nothing}`
         : nothing}
@@ -1803,6 +1884,88 @@ export class SnFloorplan extends LitElement {
         cursor: pointer;
         font: inherit;
         font-size: 13px;
+      }
+      .search-row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-bottom: 10px;
+      }
+      .search-row input {
+        flex: 1;
+        height: 40px;
+        padding: 0 14px;
+        border-radius: 12px;
+        border: 1px solid var(--sn-glass-border);
+        background: color-mix(in srgb, var(--sn-text) 6%, transparent);
+        color: var(--sn-text);
+        font: inherit;
+        font-size: 14px;
+        outline: none;
+      }
+      .search-row input:focus {
+        border-color: var(--sn-accent);
+      }
+      .add-panel .none {
+        margin: 12px 0;
+        text-align: center;
+        color: var(--sn-text-dim);
+        font-size: 13px;
+        grid-column: 1 / -1;
+      }
+      .entities {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        max-height: 280px;
+        overflow-y: auto;
+      }
+      .entities button {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 10px;
+        border-radius: 12px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--sn-text);
+        cursor: pointer;
+        font: inherit;
+        text-align: start;
+      }
+      .entities button:hover,
+      .entities button.on {
+        background: color-mix(in srgb, var(--sn-accent) 14%, transparent);
+        border-color: color-mix(in srgb, var(--sn-accent) 40%, transparent);
+      }
+      .entities span {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+      .entities b {
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .entities small {
+        font-size: 11px;
+        color: var(--sn-text-dim);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .entities .unlink {
+        color: #e0645a;
+      }
+      .arrange-bar button.linked {
+        color: var(--sn-accent);
+      }
+      .arrange-hint.placing {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        pointer-events: auto;
+        border-color: var(--sn-accent);
       }
       .add-panel .cats {
         display: flex;
