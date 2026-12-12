@@ -20,7 +20,16 @@ import {
   mdiWall,
   mdiRotateLeft,
   mdiRotateRight,
+  mdiContentCopy,
+  mdiDeleteOutline,
+  mdiDotsHorizontal,
+  mdiSofaSingleOutline,
+  mdiCheck,
 } from "@mdi/js";
+import { CATALOG, CATEGORIES, item, type Category } from "./catalog";
+import { FINISHES, finishOf } from "./floor-finishes";
+import { newId } from "../config";
+import type { PlanFurniture, PlanRoom } from "../types";
 import type { Ctx } from "../ctx";
 import type { Hass, PlanFloor } from "../types";
 import { deviceTelemetry, validCamera, type DeviceTelemetry } from "./upgrade";
@@ -95,7 +104,12 @@ export class SnFloorplan extends LitElement {
   private palette = "";
   private resize = new ResizeObserver(([e]) => this.scene?.resize(e.contentRect.width, e.contentRect.height));
   private pointers = new Map<number, { x: number; y: number }>();
-  private gesture?: { moved: boolean; pinch?: number; twist?: number; rotate?: boolean; hold?: number; held?: boolean };
+  private gesture?: { moved: boolean; pinch?: number; twist?: number; rotate?: boolean; hold?: number; held?: boolean; piece?: { id: string; dx: number; dy: number; x: number; y: number } };
+  /** Arranging on the plan in edit mode: the piece picked (moved by dragging it), or the room picked (its floor). */
+  @state() private arrangePiece?: string;
+  @state() private arrangeRoom?: string;
+  @state() private addMenu = false;
+  @state() private addCat: Category = "living";
   /** When on, tapping a device glides to it and opens its controls instead of switching it. Per screen. */
   @state() private tapZoom = readPref("sn-plan-tapzoom") === "1";
   @state() private view: ViewKey = ((readPref("sn-plan-view") as ViewKey) in VIEW_ANGLES ? readPref("sn-plan-view") : "normal") as ViewKey;
@@ -245,6 +259,12 @@ export class SnFloorplan extends LitElement {
   }
 
   updated() {
+    // Leaving edit mode drops whatever was picked for arranging.
+    if (!this.ctx.editing && (this.arrangePiece || this.arrangeRoom || this.addMenu)) {
+      this.arrangePiece = this.arrangeRoom = undefined;
+      this.addMenu = false;
+      this.scene?.select(undefined);
+    }
     if (!this.timerFetched && this.ctx?.hass && !this.pick) { this.timerFetched=true; void this.refreshTimers(); }
     if (this.floor?.rooms.length) this.ensureScene();
     this.sync();
@@ -346,6 +366,15 @@ export class SnFloorplan extends LitElement {
       // Right mouse button or Shift + drag turns the view; on touch it's a two-finger twist.
       this.gesture = { moved: false, rotate: e.button === 2 || e.shiftKey };
       // Holding a linked piece of furniture opens its ring, like holding a device icon.
+      // Arranging: pressing on the picked piece drags it; anywhere else still moves the view.
+      if (this.arranging && this.arrangePiece) {
+        const on = this.pickAt(e);
+        const pos = this.scene!.piecePos(this.arrangePiece);
+        if (on?.id === this.arrangePiece && pos) {
+          const p = this.planPoint(e);
+          this.gesture.piece = { id: on.id, dx: pos.x - p.x, dy: pos.y - p.y, x: pos.x, y: pos.y };
+        }
+      }
       const hit = !this.ctx.editing && !this.pick && this.scene ? this.pickAt(e) : undefined;
       if (hit?.entity) {
         const g = this.gesture;
@@ -389,9 +418,166 @@ export class SnFloorplan extends LitElement {
       this.gesture.moved = true;
       clearTimeout(this.gesture.hold);
     }
+    const drag = this.gesture?.piece;
+    if (drag) {
+      const p = this.planPoint(e);
+      // 5 cm steps, so pieces line up without fiddling.
+      drag.x = Math.round((p.x + drag.dx) * 20) / 20;
+      drag.y = Math.round((p.y + drag.dy) * 20) / 20;
+      this.scene.movePiece(drag.id, drag.x, drag.y);
+      return;
+    }
     if (this.gesture?.rotate) this.scene.rotateBy(dx * 0.4, false);
     else this.scene.pan(dx, dy);
   };
+
+  /** Arranging furniture and floors happens right on the plan while the dashboard is in edit mode. */
+  private get arranging() {
+    return !!(this.ctx.editing && this.ctx.isAdmin && !this.pick && this.scene);
+  }
+
+  private planPoint(e: PointerEvent) {
+    const host = this.renderRoot.querySelector(".canvas")!.getBoundingClientRect();
+    return this.scene!.unproject(e.clientX - host.left, e.clientY - host.top);
+  }
+
+  private editFloor(fn: (f: PlanFloor) => void) {
+    const id = this.floor?.id;
+    this.ctx.update((d) => {
+      const f = d.plan.floors.find((x) => x.id === id);
+      if (f) fn(f);
+    });
+  }
+
+  private setPiece(id: string, fn: (f: PlanFurniture) => void) {
+    this.editFloor((f) => {
+      const piece = f.furniture?.find((x) => x.id === id);
+      if (piece) fn(piece);
+    });
+  }
+
+  private setRoomFloor(roomId: string | undefined, finish: NonNullable<PlanRoom["finish"]>) {
+    this.editFloor((f) => {
+      for (const r of f.rooms) if (!roomId || r.id === roomId) r.finish = finish;
+    });
+  }
+
+  /** Turns a piece by 45° steps from wherever it stands (scanned pieces can sit at odd angles). */
+  private turnPiece(id: string, by: number) {
+    this.setPiece(id, (f) => (f.rot = (((Math.round(((f.rot || 0) + by) / 45) * 45) % 360) + 360) % 360));
+  }
+
+  private duplicatePiece(id: string) {
+    const copy = newId();
+    this.editFloor((f) => {
+      const piece = f.furniture?.find((x) => x.id === id);
+      if (piece) f.furniture!.push({ ...piece, id: copy, x: piece.x + 0.3, y: piece.y + 0.3, entity: undefined });
+    });
+    this.arrangePiece = copy;
+    this.scene?.select(copy);
+  }
+
+  private deletePiece(id: string) {
+    this.editFloor((f) => (f.furniture = (f.furniture ?? []).filter((x) => x.id !== id)));
+    this.arrangePiece = undefined;
+    this.scene?.select(undefined);
+  }
+
+  /** Swaps a piece for another kind, keeping its real size where it can. */
+  private swapPiece(id: string, type: string) {
+    this.setPiece(id, (f) => {
+      const from = item(f.type), to = item(type);
+      if (from && to) {
+        const w = from.w * (f.stretch ?? 1), d = from.d * (f.depth ?? 1);
+        f.stretch = Math.round((w / to.w) * 100) / 100;
+        f.depth = Math.round((d / to.d) * 100) / 100;
+        if (Math.abs(f.stretch - 1) < 0.05) f.stretch = undefined;
+        if (Math.abs(f.depth - 1) < 0.05) f.depth = undefined;
+      }
+      f.type = type;
+      f.z = undefined;
+      f.entity = to?.domains ? f.entity : undefined;
+    });
+  }
+
+  /** Adds a piece in the middle of the picked room, or of the view. */
+  private addPiece(type: string) {
+    const scene = this.scene, floor = this.floor;
+    if (!scene || !floor) return;
+    const room = floor.rooms.find((r) => r.id === this.arrangeRoom);
+    const host = this.renderRoot.querySelector(".canvas")!.getBoundingClientRect();
+    const at = room ? innerPoint(room) : scene.unproject(host.width / 2, host.height / 2);
+    const id = newId();
+    this.editFloor((f) => (f.furniture ??= []).push({ id, type, x: Math.round(at.x * 20) / 20, y: Math.round(at.y * 20) / 20, rot: 0 }));
+    this.addMenu = false;
+    this.arrangePiece = id;
+    this.arrangeRoom = undefined;
+    // Selected once the rebuilt plan has it.
+    requestAnimationFrame(() => this.scene?.select(id));
+  }
+
+  /** The bar beside the picked piece: turn, copy, swap for another kind, delete, more settings. */
+  private pieceBar(floor: PlanFloor) {
+    const scene = this.scene;
+    const f = floor.furniture?.find((x) => x.id === this.arrangePiece);
+    if (!scene || !f) return nothing;
+    const cat = item(f.type);
+    const p = scene.project(f.x, f.y, 0.9);
+    const lang = this.ctx.lang;
+    const options = CATALOG.filter((c) => c.category === cat?.category);
+    return html`<div class="ui arrange-bar" style="left:${p.left}px; top:${p.top}px" @pointerdown=${(e: Event) => e.stopPropagation()}>
+      <b>${cat?.name[lang] ?? f.type}</b>
+      <button title=${this.text("لف لليسار", "Turn left")} @click=${() => this.turnPiece(f.id, -45)}>${icon(mdiRotateLeft, 18)}</button>
+      <button title=${this.text("لف لليمين", "Turn right")} @click=${() => this.turnPiece(f.id, 45)}>${icon(mdiRotateRight, 18)}</button>
+      <label class="swap" title=${this.text("غيّر القطعة", "Swap piece")}>${icon(mdiSofaSingleOutline, 18)}
+        <select @change=${(e: Event) => this.swapPiece(f.id, (e.target as HTMLSelectElement).value)}>
+          ${options.map((o) => html`<option value=${o.type} ?selected=${o.type === f.type}>${o.name[lang]}</option>`)}
+        </select>
+      </label>
+      <button title=${this.text("نسخة", "Duplicate")} @click=${() => this.duplicatePiece(f.id)}>${icon(mdiContentCopy, 18)}</button>
+      <button class="danger" title=${this.text("احذف", "Delete")} @click=${() => this.deletePiece(f.id)}>${icon(mdiDeleteOutline, 18)}</button>
+      <button title=${this.text("إعدادات أكثر", "More settings")} @click=${() => openPlanEditor(this.ctx)}>${icon(mdiDotsHorizontal, 18)}</button>
+      <button title=${this.text("تم", "Done")} @click=${() => ((this.arrangePiece = undefined), this.scene?.select(undefined))}>${icon(mdiCheck, 18)}</button>
+    </div>`;
+  }
+
+  /** Floor swatches for the picked room, with one tap for every room. */
+  private floorBar(floor: PlanFloor) {
+    const room = floor.rooms.find((r) => r.id === this.arrangeRoom);
+    if (!room) return nothing;
+    const cur = finishOf(room.finish, room.area).id;
+    const lang = this.ctx.lang;
+    const name = room.area ? this.ctx.hass.areas?.[room.area]?.name ?? room.area : this.text("هالغرفة", "This room");
+    return html`<div class="ui floor-bar" @pointerdown=${(e: Event) => e.stopPropagation()}>
+      <div class="fb-head"><b>${this.text("أرضية", "Floor")} · ${name}</b>
+        <button class="fb-close" @click=${() => (this.arrangeRoom = undefined)}>${icon(mdiClose, 16)}</button></div>
+      <div class="fl-swatches">
+        ${FINISHES.map(
+          (fin) => html`<button class="fl-swatch ${fin.id === cur ? "on" : ""}" @click=${() => this.setRoomFloor(room.id, fin.id)}>
+            <span class="fchip ${fin.pattern}" style="--c:${fin.color}"></span>${fin.name[lang]}
+          </button>`,
+        )}
+      </div>
+      <button class="fb-all" @click=${() => this.setRoomFloor(undefined, cur)}>${this.text("نفس الأرضية لكل الغرف", "Use this floor in every room")}</button>
+    </div>`;
+  }
+
+  /** The furniture shelf: pick a kind, tap a piece to drop it in. */
+  private addPanel() {
+    if (!this.addMenu) return nothing;
+    const lang = this.ctx.lang;
+    return html`<div class="ui add-panel" @pointerdown=${(e: Event) => e.stopPropagation()}>
+      <div class="cats">
+        ${CATEGORIES.map((c) => html`<button class=${c.key === this.addCat ? "on" : ""} @click=${() => (this.addCat = c.key)}>${c.name[lang]}</button>`)}
+        <button class="fb-close" @click=${() => (this.addMenu = false)}>${icon(mdiClose, 16)}</button>
+      </div>
+      <div class="items">
+        ${CATALOG.filter((c) => c.category === this.addCat).map(
+          (c) => html`<button @click=${() => this.addPiece(c.type)}>${icon(c.icon, 22)}<span>${c.name[lang]}</span></button>`,
+        )}
+      </div>
+    </div>`;
+  }
 
   private pickAt(e: PointerEvent) {
     const host = this.renderRoot.querySelector(".canvas")!.getBoundingClientRect();
@@ -401,12 +587,34 @@ export class SnFloorplan extends LitElement {
   private up = (e: PointerEvent) => {
     const g = this.gesture;
     if (g) clearTimeout(g.hold);
+    if (g?.piece && g.moved) {
+      const { id, x, y } = g.piece;
+      this.pointers.delete(e.pointerId);
+      this.gesture = undefined;
+      this.setPiece(id, (f) => ((f.x = x), (f.y = y)));
+      return;
+    }
     if (g?.rotate || g?.twist !== undefined) this.saveAngle();
     const wasTap = this.pointers.size === 1 && g && !g.moved && !g.held;
     this.pointers.delete(e.pointerId);
     if (!wasTap || !this.scene || !this.floor) return;
     if (this.ring) {
       this.ring = undefined;
+      return;
+    }
+    if (this.arranging) {
+      const hit = this.pickAt(e);
+      this.addMenu = false;
+      if (hit) {
+        this.arrangePiece = hit.id;
+        this.arrangeRoom = undefined;
+      } else {
+        const p = this.planPoint(e);
+        const room = roomAt(this.floor, p.x, p.y);
+        this.arrangePiece = undefined;
+        this.arrangeRoom = room && room.id !== this.arrangeRoom ? room.id : undefined;
+      }
+      this.scene.select(this.arrangePiece);
       return;
     }
     if (this.pick) {
@@ -784,6 +992,12 @@ export class SnFloorplan extends LitElement {
         : nothing}
 
       ${this.heatmap&&!this.pick?html`<div class="heatmap-legend">${this.text("حرارة الغرف: أزرق بارد ≤16°C · أحمر دافئ ≥30°C. بلا لون عند غياب قراءة بوحدة معروفة.","Room temperature: blue cool ≤16°C · red warm ≥30°C. No color without a known-unit reading.")}</div>`:nothing}
+      ${this.arranging && floor
+        ? html`${this.pieceBar(floor)}${this.floorBar(floor)}${this.addPanel()}
+          ${!this.arrangePiece && !this.arrangeRoom && !this.addMenu
+            ? html`<div class="ui arrange-hint">${this.text("اضغط على قطعة لتحرّكها أو تغيّرها، أو على غرفة لتختار أرضيتها", "Tap a piece to move or change it, or a room to pick its floor")}</div>`
+            : nothing}`
+        : nothing}
       <div class="ui tools">
         <button class="tool" aria-pressed=${this.isFlat} title=${this.text("تبديل عرض المخطط", "Switch plan view")} @click=${() => { this.flat = !this.isFlat; writePref("sn-plan-flat", this.flat ? "1" : "0"); this.scene?.setFlatView(this.flat); }}>${this.isFlat ? "2D" : "3D"}</button>
         ${editing && !this.pick
@@ -792,6 +1006,7 @@ export class SnFloorplan extends LitElement {
                 <span>${icon(mdiWall, 16)}${(floor.wallHeight ?? WALL_H).toFixed(2)} m</span>
                 <button aria-label="+" @click=${() => this.bumpWalls(floor.id, 0.1)}>+</button>
               </div>
+              <button class="tool wide ${this.addMenu ? "on" : ""}" @click=${() => (this.addMenu = !this.addMenu)}>${icon(mdiSofaSingleOutline, 18)}${this.text("أضف أثاث", "Add furniture")}</button>
               <button class="tool wide" @click=${() => openPlanEditor(this.ctx)}>${icon(mdiPencilRuler, 18)}${t("edit_plan")}</button>`
           : nothing}
         ${this.pick ? nothing : html`<button
@@ -1434,6 +1649,210 @@ export class SnFloorplan extends LitElement {
       .ui {
         position: absolute;
         z-index: 4;
+      }
+      .arrange-bar {
+        transform: translate(-50%, calc(-100% - 10px));
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 6px;
+        border-radius: 18px;
+        background: var(--sn-glass-strong);
+        border: 1px solid var(--sn-glass-border);
+        backdrop-filter: var(--sn-blur);
+        -webkit-backdrop-filter: var(--sn-blur);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+        white-space: nowrap;
+        z-index: 6;
+      }
+      .arrange-bar b {
+        padding: 0 8px;
+        font-size: 13px;
+        color: var(--sn-text);
+      }
+      .arrange-bar button,
+      .arrange-bar .swap {
+        position: relative;
+        display: inline-grid;
+        place-items: center;
+        width: 38px;
+        height: 38px;
+        border-radius: 12px;
+        border: 0;
+        background: transparent;
+        color: var(--sn-text);
+        cursor: pointer;
+      }
+      .arrange-bar button:hover,
+      .arrange-bar .swap:hover {
+        background: color-mix(in srgb, var(--sn-accent) 18%, transparent);
+      }
+      .arrange-bar .danger {
+        color: #e0645a;
+      }
+      .arrange-bar .swap select {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+        cursor: pointer;
+      }
+      .arrange-hint {
+        bottom: 66px;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 9px 16px;
+        border-radius: 999px;
+        background: var(--sn-glass-strong);
+        border: 1px solid var(--sn-glass-border);
+        backdrop-filter: var(--sn-blur);
+        -webkit-backdrop-filter: var(--sn-blur);
+        color: var(--sn-text);
+        font-size: 13px;
+        pointer-events: none;
+        white-space: nowrap;
+      }
+      .floor-bar,
+      .add-panel {
+        left: 50%;
+        bottom: 66px;
+        transform: translateX(-50%);
+        width: min(620px, calc(100% - 24px));
+        padding: 14px;
+        border-radius: 22px;
+        background: var(--sn-glass-strong);
+        border: 1px solid var(--sn-glass-border);
+        backdrop-filter: var(--sn-blur);
+        -webkit-backdrop-filter: var(--sn-blur);
+        box-shadow: 0 14px 40px rgba(0, 0, 0, 0.2);
+        color: var(--sn-text);
+        z-index: 7;
+      }
+      .fb-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 10px;
+        font-size: 14px;
+      }
+      .fb-close {
+        border: 0;
+        background: transparent;
+        color: var(--sn-text-dim);
+        cursor: pointer;
+        display: inline-grid;
+        place-items: center;
+      }
+      .fl-swatches {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+      }
+      .fl-swatch {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 4px;
+        border-radius: 14px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--sn-text);
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .fl-swatch.on {
+        border-color: var(--sn-accent);
+        background: color-mix(in srgb, var(--sn-accent) 14%, transparent);
+      }
+      .fchip {
+        width: 100%;
+        height: 38px;
+        border-radius: 10px;
+        background-color: var(--c);
+        box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+      }
+      .fchip.planks {
+        background-image: repeating-linear-gradient(0deg, transparent 0 8px, rgba(0, 0, 0, 0.12) 8px 9px);
+      }
+      .fchip.herringbone {
+        background-image: repeating-linear-gradient(45deg, transparent 0 6px, rgba(0, 0, 0, 0.12) 6px 7px),
+          repeating-linear-gradient(-45deg, transparent 0 12px, rgba(0, 0, 0, 0.1) 12px 13px);
+      }
+      .fchip.tiles {
+        background-image: linear-gradient(rgba(0, 0, 0, 0.1) 1px, transparent 1px), linear-gradient(90deg, rgba(0, 0, 0, 0.1) 1px, transparent 1px);
+        background-size: 19px 19px;
+      }
+      .fchip.marble {
+        background-image: linear-gradient(120deg, transparent 40%, rgba(0, 0, 0, 0.16) 45%, transparent 50%, transparent 70%, rgba(0, 0, 0, 0.1) 73%, transparent 76%);
+      }
+      .fchip.concrete {
+        background-image: radial-gradient(circle at 30% 40%, rgba(255, 255, 255, 0.2), transparent 50%);
+      }
+      .fchip.carpet {
+        background-image: radial-gradient(rgba(0, 0, 0, 0.08) 1px, transparent 1px);
+        background-size: 3px 3px;
+      }
+      .fb-all {
+        margin-top: 10px;
+        width: 100%;
+        height: 38px;
+        border-radius: 12px;
+        border: 1px solid var(--sn-glass-border);
+        background: transparent;
+        color: var(--sn-text);
+        cursor: pointer;
+        font: inherit;
+        font-size: 13px;
+      }
+      .add-panel .cats {
+        display: flex;
+        gap: 6px;
+        overflow-x: auto;
+        margin-bottom: 10px;
+      }
+      .add-panel .cats button {
+        flex: none;
+        height: 32px;
+        padding: 0 12px;
+        border-radius: 999px;
+        border: 0;
+        background: transparent;
+        color: var(--sn-text);
+        cursor: pointer;
+        font: inherit;
+        font-size: 13px;
+      }
+      .add-panel .cats button.on {
+        background: var(--sn-accent);
+        color: #1d1b30;
+      }
+      .add-panel .cats .fb-close {
+        margin-inline-start: auto;
+      }
+      .add-panel .items {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+        gap: 6px;
+        max-height: 230px;
+        overflow-y: auto;
+      }
+      .add-panel .items button {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        padding: 10px 4px;
+        border-radius: 14px;
+        border: 1px solid var(--sn-glass-border);
+        background: transparent;
+        color: var(--sn-text);
+        cursor: pointer;
+        font: inherit;
+        font-size: 11px;
+        text-align: center;
+      }
+      .add-panel .items button:hover {
+        background: color-mix(in srgb, var(--sn-accent) 14%, transparent);
       }
       /* Beside the minimap, leaving the bottom-right for the (longer, in edit mode) toolbar. */
       .telemetry-label{position:absolute;transform:translate(-50%,-28px);display:flex;gap:3px;white-space:nowrap;pointer-events:auto;z-index:3}.telemetry-label button{border:1px solid var(--sn-glass-border);background:var(--sn-glass-strong);color:var(--sn-text);font:inherit;font-size:10px;padding:4px 6px;border-radius:7px;cursor:pointer}.heatmap-legend{position:absolute;bottom:65px;inset-inline:18px;max-width:560px;pointer-events:none;font-size:10px;line-height:1.7;color:var(--sn-text);padding:7px 10px;border-radius:9px;background:var(--sn-glass-strong)}.view-menu{max-height:min(65vh,520px);overflow:auto;z-index:30}

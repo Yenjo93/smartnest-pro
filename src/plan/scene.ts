@@ -6,7 +6,8 @@ import { buildPiece, makeMats, setDaylight, type Mats, type Piece } from "./furn
 import { WALL_H, WALL_T, bounds, doorPos, gapTouchesRoom, innerPoint, inside, roomPts, walls } from "./geometry";
 import { TvFeed } from "./tv-feed";
 import { robotPath } from "./robot-path";
-import { TEXTURE_METRES, finishFor, finishes } from "./floor-textures";
+import { patternTexture } from "./floor-textures";
+import { finishOf } from "./floor-finishes";
 import { item, pieceZ } from "./catalog";
 import type { RoomLive } from "./live";
 import { pickHit, temperatureColor, validCamera, type CameraSnapshot } from "./upgrade";
@@ -91,7 +92,10 @@ export class PlanScene {
   private span = 10;
   private palette: Palette;
   private mats?: Mats;
-  private pieces = new Map<string, { piece: Piece; entity?: string; x: number; y: number }>();
+  private pieces = new Map<string, { piece: Piece; entity?: string; x: number; y: number; type: string }>();
+  /** The piece picked for arranging on the plan: it wears a footprint outline. */
+  private selected?: string;
+  private selection?: THREE.Object3D;
   private furnitureRoot = new THREE.Group();
   /** Screens showing a camera (what's on the TV), by furniture id, with the room they stand in. */
   private feeds = new Map<string, { feed: TvFeed; room?: string }>();
@@ -369,7 +373,7 @@ export class PlanScene {
       piece.group.rotation.y = -THREE.MathUtils.degToRad(f.rot || 0);
       piece.group.userData.furnitureId = f.id;
       this.furnitureRoot.add(piece.group);
-      this.pieces.set(f.id, { piece, entity: f.entity, x: f.x, y: f.y });
+      this.pieces.set(f.id, { piece, entity: f.entity, x: f.x, y: f.y, type: f.type });
       if (this.realistic && !piece.active && (hasModern(f.type) || hasModel(f.type))) void this.swapInModel(piece.group, f.type, st, dp, generation);
       if (piece.setPath) this.robotKeys.delete(f.id);
       if (f.source && piece.setPicture && this.hass) {
@@ -380,6 +384,8 @@ export class PlanScene {
         this.feeds.set(f.id, { feed, room: floor.rooms.find((r) => inside(roomPts(r), f.x, f.y))?.id });
       }
     }
+    this.selection = undefined;
+    if (this.selected) this.select(this.selected);
     const b = bounds(floor);
     const cx = b.x + b.w / 2;
     const cz = b.y + b.h / 2;
@@ -397,20 +403,22 @@ export class PlanScene {
     }
 
     for (const r of floor.rooms) {
-      const finish = r.finish ?? finishFor(r.area);
-      // The realistic look gets real floor colours: warm oak planks, light stone tiles.
-      const lightPalette = this.palette === "light";
-      const base = new THREE.Color(
-        this.realistic ? (finish === "wood" ? (lightPalette ? "#c9a37b" : "#7c5f47") : lightPalette ? "#e6e2dc" : "#5f5a55") : c.floor,
-      );
+      const spec = finishOf(r.finish, r.area);
+      // A floor picked for the room, or the realistic look, shows its real colour (darker in dark themes);
+      // otherwise the theme's own floor colour.
+      const base = new THREE.Color(c.floor);
+      if (r.finish || this.realistic) {
+        base.set(spec.color);
+        if (this.palette !== "light") base.multiplyScalar(0.55);
+      }
       const pts = roomPts(r);
       const shape = new THREE.Shape(pts.map((p) => new THREE.Vector2(p.x, p.y)));
       // Built flat in x/y, then turned so plan y runs along 3D z and the slab sits just below y = 0.
       const floorGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.06, bevelEnabled: false }).rotateX(Math.PI / 2);
       // Real-looking floors (planks or tiles) unless effects are turned down for a slow screen.
-      const map = this.shadows ? finishes()[finish] : null;
-      if (map) map.repeat.setScalar(1 / TEXTURE_METRES[finish]);
-      const floorMesh = new THREE.Mesh(floorGeo, new THREE.MeshStandardMaterial({ color: base.clone(), roughness: finish === "tile" ? 0.55 : 0.8, map }));
+      const map = this.shadows ? patternTexture(spec.pattern) : null;
+      if (map) map.repeat.setScalar(1 / spec.metres);
+      const floorMesh = new THREE.Mesh(floorGeo, new THREE.MeshStandardMaterial({ color: base.clone(), roughness: spec.roughness, map }));
       floorMesh.receiveShadow = true;
       floorMesh.userData.roomId = r.id;
       // The light pool takes the room's own shape, with the glow centred in it.
@@ -675,6 +683,47 @@ export class PlanScene {
     model.scale.set(1 / st, 1, 1 / dp);
     hide();
     group.add(model);
+    this.render();
+  }
+
+  /** Outlines a piece's footprint on the floor, for arranging; undefined clears it. */
+  select(id?: string) {
+    if (this.selection) {
+      this.selection.parent?.remove(this.selection);
+      this.selection.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose(); });
+      this.selection = undefined;
+    }
+    this.selected = id;
+    const entry = id ? this.pieces.get(id) : undefined;
+    const cat = entry ? item(entry.type) : undefined;
+    if (!entry || !cat) return this.render();
+    const g = entry.piece.group;
+    const pad = 0.05 / Math.max(0.2, g.scale.x);
+    const w = cat.w / 2 + pad, d = cat.d / 2 + pad * (g.scale.x / Math.max(0.2, g.scale.z));
+    const t = 0.035 / Math.max(0.2, Math.min(g.scale.x, g.scale.z));
+    const outer = new THREE.Shape([new THREE.Vector2(-w, -d), new THREE.Vector2(w, -d), new THREE.Vector2(w, d), new THREE.Vector2(-w, d)]);
+    outer.holes.push(new THREE.Path([new THREE.Vector2(-w + t, -d + t), new THREE.Vector2(-w + t, d - t), new THREE.Vector2(w - t, d - t), new THREE.Vector2(w - t, -d + t)]));
+    const ring = new THREE.Mesh(new THREE.ShapeGeometry(outer).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#8fd3b0", transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide }));
+    const fillMesh = new THREE.Mesh(new THREE.PlaneGeometry(w * 2, d * 2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#8fd3b0", transparent: true, opacity: 0.18, depthWrite: false }));
+    const sel = new THREE.Group();
+    sel.add(ring, fillMesh);
+    // Lie on the floor whatever height the piece hangs at.
+    sel.position.y = (0.015 - g.position.y) / Math.max(0.01, g.scale.y);
+    sel.renderOrder = ring.renderOrder = fillMesh.renderOrder = 5;
+    g.add(sel);
+    this.selection = sel;
+    this.render();
+  }
+
+  /** Moves (and turns) a piece while it's dragged, without rebuilding the plan; the caller saves on release. */
+  movePiece(id: string, x: number, y: number, rot?: number) {
+    const entry = this.pieces.get(id);
+    if (!entry) return;
+    entry.x = x;
+    entry.y = y;
+    entry.piece.group.position.x = x;
+    entry.piece.group.position.z = y;
+    if (rot !== undefined) entry.piece.group.rotation.y = -THREE.MathUtils.degToRad(rot);
     this.render();
   }
 

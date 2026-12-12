@@ -313,7 +313,7 @@ export function scanToFloor(parts: ScanPart[], sizeOf: (type: string) => { w: nu
     const a = P(f.min[0], f.min[2]), b = P(f.max[0], f.max[2]);
     const rect = !pts || (pts.length === 4 && pts.every((p) => (p.x === a.x || p.x === b.x) && (p.y === a.y || p.y === b.y)));
     const name = f.name.replace(/^Floor_/i, "").replace(/_/g, " ").trim();
-    const finish = /kitchen|bath|wc|toilet|laundry|shower|hall|entr|corridor|balcon|terrace|garage/i.test(name) ? "tile" : "wood";
+    const finish = /kitchen|bath|wc|toilet|laundry|shower|hall|entr|corridor|balcon|terrace|garage/i.test(name) ? "tile" : "oak";
     rooms.push({ id, x: a.x, y: a.y, w: r2(b.x - a.x), h: r2(b.y - a.y), ...(rect ? {} : { pts }), finish });
     roomNames[id] = name;
   });

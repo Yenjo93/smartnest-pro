@@ -943,7 +943,7 @@ export class SnPlanEditor extends LitElement {
           const w = it?.w ?? 0.5;
           const dd = it?.d ?? 0.5;
           const s = (Math.min(w, dd) * 0.7) / 24;
-          return svg`<g data-furn=${f.id} class="furn ${this.selectedFurnIds.includes(f.id) || f.id === this.selFurn ? "sel" : ""} ${isLocked(f) ? "locked" : ""} ${f.entity ? "linked" : ""}" transform="translate(${f.x} ${f.y}) rotate(${f.rot || 0}) scale(${(f.scale ?? 1) * (f.stretch ?? 1)} ${f.scale ?? 1})">
+          return svg`<g data-furn=${f.id} class="furn ${this.selectedFurnIds.includes(f.id) || f.id === this.selFurn ? "sel" : ""} ${isLocked(f) ? "locked" : ""} ${f.entity ? "linked" : ""}" transform="translate(${f.x} ${f.y}) rotate(${f.rot || 0}) scale(${(f.scale ?? 1) * (f.stretch ?? 1)} ${(f.scale ?? 1) * (f.depth ?? 1)})">
             <rect x=${-w / 2} y=${-dd / 2} width=${w} height=${dd} rx="0.05"></rect>
             ${it ? svg`<path d=${it.icon} transform="translate(${-12 * s} ${-12 * s}) scale(${s})"></path>` : nothing}
           </g>${labelOf(f) ? svg`<text class="furn-label" x=${f.x} y=${f.y + (dd * (f.scale ?? 1)) / 2 + 0.3}>${labelOf(f)}</text>` : nothing}`;

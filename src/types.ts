@@ -251,7 +251,7 @@ export interface PlanRoom {
   /** The HA Area this room is: its devices, lights and sensors drive the room's effects. */
   area?: string;
   /** Floor finish. Missing means wood, or tiles when the area's name says kitchen, bathroom, hall… */
-  finish?: "wood" | "tile";
+  finish?: "wood" | "oak" | "oak_light" | "walnut" | "herringbone" | "tile" | "marble" | "concrete" | "carpet";
 }
 
 /**

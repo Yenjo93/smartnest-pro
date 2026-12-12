@@ -3,11 +3,9 @@
 // are kept nearly white, so the floor colour of the palette (and the light and climate tints) still shows through.
 import * as THREE from "three";
 
-export type Finish = "wood" | "tile";
+import type { Pattern } from "./floor-finishes";
 
 const SIZE = 256;
-/** Metres of floor one texture covers. */
-export const TEXTURE_METRES: Record<Finish, number> = { wood: 2.4, tile: 1.2 };
 
 /** Repeatable pseudo-random numbers, so the planks look the same on every screen. */
 function rng(seed: number) {
@@ -82,12 +80,77 @@ function tile(): THREE.DataTexture {
   return texture(data);
 }
 
-let cache: Record<Finish, THREE.DataTexture> | undefined;
-export function finishes(): Record<Finish, THREE.DataTexture> {
-  return (cache ??= { wood: wood(), tile: tile() });
+/** Smooth value noise in [0, 1], repeating every `period` pixels so the texture tiles. */
+function noise(seed: number, period: number) {
+  const rand = rng(seed);
+  const grid = Array.from({ length: period * period }, () => rand());
+  const at = (x: number, y: number) => grid[(((y % period) + period) % period) * period + (((x % period) + period) % period)];
+  return (x: number, y: number) => {
+    const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+    const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const a = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * sx;
+    const b = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * sx;
+    return a + (b - a) * sy;
+  };
 }
 
-const TILED = /kitchen|bath|wc|toilet|laundry|hall|entrance|corridor|balcony|terrace|garage|مطبخ|حمام|تواليت|ممر|مدخل|هول|بلكون|تراس|كراج/i;
+function fill(fn: (x: number, y: number) => number): THREE.DataTexture {
+  const data = new Uint8Array(new ArrayBuffer(SIZE * SIZE * 4));
+  for (let y = 0; y < SIZE; y++)
+    for (let x = 0; x < SIZE; x++) {
+      const v = Math.max(0, Math.min(1, fn(x, y)));
+      const i = (y * SIZE + x) * 4;
+      data[i] = data[i + 1] = data[i + 2] = Math.round(255 * v);
+      data[i + 3] = 255;
+    }
+  return texture(data);
+}
 
-/** Tiles where water and shoes are, wood elsewhere; from the room's area id and name. */
-export const finishFor = (area = "", name = ""): Finish => (TILED.test(`${area} ${name}`) ? "tile" : "wood");
+/** Herringbone parquet: short planks at right angles, each with its own shade and grain. */
+function herringbone(): THREE.DataTexture {
+  const rand = rng(5);
+  const shades = Array.from({ length: 64 }, () => 0.82 + rand() * 0.18);
+  const L = 64, W = 16; // plank length and width in pixels: 40 cm by 10 cm on a 1.6 m texture
+  return fill((x, y) => {
+    // Rotate the grid 45° so planks zig-zag; then find the plank and whether it runs one way or the other.
+    const u = (x + y) / Math.SQRT2, v = (x - y + SIZE) / Math.SQRT2;
+    const row = Math.floor(v / W);
+    const along = u + row * W;
+    const k = Math.floor(along / L);
+    const inPlank = along - k * L;
+    const seam = inPlank < 1.2 || v - row * W < 1;
+    const grain = 0.95 + 0.05 * Math.sin(inPlank * 0.5 + row);
+    return seam ? 0.62 : shades[(row * 7 + k * 13) & 63] * grain;
+  });
+}
+
+/** White marble with soft grey veins. */
+function marble(): THREE.DataTexture {
+  const n1 = noise(21, 8), n2 = noise(33, 32);
+  return fill((x, y) => {
+    const t = (x + y) / SIZE;
+    const warp = n1((x / SIZE) * 8, (y / SIZE) * 8) * 3 + n2((x / SIZE) * 32, (y / SIZE) * 32) * 0.6;
+    const vein = Math.abs(Math.sin((t * 3 + warp) * Math.PI));
+    return 0.97 - Math.pow(1 - vein, 14) * 0.35 - n2((x / SIZE) * 32, (y / SIZE) * 32) * 0.03;
+  });
+}
+
+/** Polished concrete: soft cloudy patches and a few fine pores. */
+function concrete(): THREE.DataTexture {
+  const n1 = noise(41, 4), n2 = noise(43, 16), n3 = noise(47, 64);
+  return fill((x, y) => 0.86 + n1((x / SIZE) * 4, (y / SIZE) * 4) * 0.08 + n2((x / SIZE) * 16, (y / SIZE) * 16) * 0.05 - (n3((x / SIZE) * 64, (y / SIZE) * 64) > 0.93 ? 0.08 : 0));
+}
+
+/** Carpet: a fine, even pile. */
+function carpet(): THREE.DataTexture {
+  const n = noise(51, 128);
+  return fill((x, y) => 0.9 + n((x / SIZE) * 128, (y / SIZE) * 128) * 0.1);
+}
+
+let cache: Partial<Record<Pattern, THREE.DataTexture>> = {};
+const MAKERS: Record<Pattern, () => THREE.DataTexture> = { planks: wood, herringbone, tiles: tile, marble, concrete, carpet };
+
+/** The repeating texture for a floor pattern, made once and shared. */
+export function patternTexture(p: Pattern): THREE.DataTexture {
+  return (cache[p] ??= MAKERS[p]());
+}
