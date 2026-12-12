@@ -302,6 +302,10 @@ export class SnFloorplan extends LitElement {
     scene.setQuality(this.lightQuality);
     // The realistic look swaps real models in while building, so a change rebuilds the plan.
     if (scene.setRealistic(this.ctx.config.settings.plan_style === "realistic" && !this.pick)) this.builtKey = "";
+    // The dark look, always or only after sunset; never in the robot's room picker.
+    const darkSetting = this.ctx.config.settings.plan_dark ?? "off";
+    const night = this.ctx.hass.states["sun.sun"]?.state === "below_horizon";
+    if (scene.setDark(!this.pick && (darkSetting === "always" || (darkSetting === "night" && night)))) this.builtKey = "";
     scene.setFlatView(this.isFlat, false);
     if (this.palette !== this.ctx.palette) {
       this.palette = this.ctx.palette;

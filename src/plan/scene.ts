@@ -78,6 +78,8 @@ interface RoomMeshes {
   pool: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   doors: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[];
   base: THREE.Color;
+  /** The room's own light in the dark look: on while its lights are. */
+  lamp?: THREE.PointLight;
 }
 
 export class PlanScene {
@@ -175,6 +177,7 @@ export class PlanScene {
       pm.dispose();
     }
     this.scene.environment = want ? this.envMap! : null;
+    this.scene.environmentIntensity = this.dark ? 0.12 : 1;
     this.renderer.toneMapping = want ? THREE.NeutralToneMapping : THREE.NoToneMapping;
     this.renderer.toneMappingExposure = 1;
     this.sunKey = "";
@@ -189,7 +192,27 @@ export class PlanScene {
 
   /** The environment light already brightens everything in the realistic look, so the plain lights step back. */
   private get ambientScale() {
-    return this.realistic ? 0.45 : 1;
+    return (this.realistic ? 0.45 : 1) * (this.dark ? 0.16 : 1);
+  }
+
+  private get sunScale() {
+    return (this.realistic ? 1.6 : 1) * (this.dark ? 0.08 : 1);
+  }
+
+  /** The dark look: the house goes dim and a room is lit only while its lights are on. */
+  private dark = false;
+  private lastSun?: HassEntity;
+
+  /** Turns the dark look on or off; true when it changed, so the caller rebuilds (each room gets its own light). */
+  setDark(on: boolean): boolean {
+    if (on === this.dark) return false;
+    this.dark = on;
+    this.scene.environmentIntensity = on ? 0.12 : 1;
+    this.sunKey = "";
+    this.setPalette(this.palette);
+    this.followSun(this.lastSun);
+    this.render();
+    return true;
   }
 
   /** Live quality changes never require rebuilding the plan or losing camera position. */
@@ -258,7 +281,7 @@ export class PlanScene {
     const low = 1 - THREE.MathUtils.clamp(elevation / 25, 0, 1);
     const warm = new THREE.Color("#ffb27a");
     this.sun.color.set("#ffffff").lerp(warm, low * day);
-    this.sun.intensity = this.colors.sun * (0.25 + 0.75 * day) * (this.realistic ? 1.6 : 1);
+    this.sun.intensity = this.colors.sun * (0.25 + 0.75 * day) * this.sunScale;
     this.hemi.intensity = this.colors.hemi * (0.55 + 0.45 * day) * this.ambientScale;
     if (Number.isFinite(azimuth)) {
       const a = THREE.MathUtils.degToRad(azimuth);
@@ -277,7 +300,7 @@ export class PlanScene {
     this.hemi.color.set(this.colors.sky);
     this.hemi.groundColor.set(this.colors.ground);
     this.hemi.intensity = this.colors.hemi * this.ambientScale;
-    this.sun.intensity = this.colors.sun * (this.realistic ? 1.6 : 1);
+    this.sun.intensity = this.colors.sun * this.sunScale;
   }
 
   resize(w: number, h: number) {
@@ -359,6 +382,8 @@ export class PlanScene {
     this.group.add(this.furnitureRoot);
     if (this.mats) for (const v of Object.values(this.mats)) if (v instanceof THREE.Material) v.dispose();
     this.mats = makeMats(this.palette, this.glow);
+    // Rebuilding the floor already in view (a piece moved, a light added) keeps the camera where the user put it.
+    const sameFloor = this.fittedFloor === floor.id;
     this.floor = floor;
     const generation = ++this.generation;
     this.robotKeys.clear();
@@ -445,7 +470,15 @@ export class PlanScene {
       pool.visible = false;
       pool.renderOrder = 2;
       this.group.add(floorMesh, pool);
-      this.rooms.set(r.id, { floor: floorMesh, pool, doors: [], base });
+      // In the dark look each room gets a light under its ceiling, lit while the room's lights are on. Built
+      // once per floor with every lamp present (dark ones at 0), so turning lights on never recompiles shaders.
+      let lamp: THREE.PointLight | undefined;
+      if (this.dark && !this.lightQuality) {
+        lamp = new THREE.PointLight("#ffffff", 0, Math.max(3, R * 2.4), 1.1);
+        lamp.position.set(centre.x, this.wallH * 0.85, centre.y);
+        this.group.add(lamp);
+      }
+      this.rooms.set(r.id, { floor: floorMesh, pool, doors: [], base, lamp });
     }
 
     const side = new THREE.MeshStandardMaterial({ color: c.wallSide, roughness: 0.85 });
@@ -478,7 +511,27 @@ export class PlanScene {
       for (const r of floor.rooms) if (gapTouchesRoom(d, r)) this.rooms.get(r.id)?.doors.push(strip);
     }
 
-    // Fit: the plan's footprint, seen from the camera, fills the view with a margin.
+    // Fit: the plan's footprint, seen from the camera, fills the view with a margin. Only for a newly shown floor.
+    if (!sameFloor) this.fitView(b, cx, cz);
+    this.fittedFloor = floor.id;
+
+    this.sun.position.copy(this.target).add(this.sunOffset);
+    this.sun.target.position.copy(this.target);
+    const sc = this.sun.shadow.camera;
+    const r = Math.max(b.w, b.h) * 0.8 + 2;
+    sc.left = -r;
+    sc.right = r;
+    sc.top = r;
+    sc.bottom = -r;
+    sc.far = 60;
+    sc.updateProjectionMatrix();
+    this.render();
+  }
+
+  /** The floor the camera was last fitted to. */
+  private fittedFloor?: string;
+
+  private fitView(b: { x: number; y: number; w: number; h: number }, cx: number, cz: number) {
     this.target.set(cx, 0, cz);
     this.placeCamera();
     const corners = [
@@ -495,18 +548,6 @@ export class PlanScene {
     this.span = Math.max(h, w / aspect) * 1.04 || 10;
     this.camera.zoom = 1;
     this.updateFrustum();
-
-    this.sun.position.copy(this.target).add(this.sunOffset);
-    this.sun.target.position.copy(this.target);
-    const sc = this.sun.shadow.camera;
-    const r = Math.max(b.w, b.h) * 0.8 + 2;
-    sc.left = -r;
-    sc.right = r;
-    sc.top = r;
-    sc.bottom = -r;
-    sc.far = 60;
-    sc.updateProjectionMatrix();
-    this.render();
   }
 
   /** Light pools, AC tints and open-door highlights. Cheap: only colours and opacities change. */
@@ -533,11 +574,21 @@ export class PlanScene {
       if (mark === "on") col.lerp(pick, 0.6);
       else if (mark === "dim") col.multiplyScalar(0.72);
       else if (mark === "alert") col.lerp(ALERT_FLOOR, 0.45);
+      const lightCol = live.light ? new THREE.Color().setRGB(live.light.rgb[0] / 255, live.light.rgb[1] / 255, live.light.rgb[2] / 255, THREE.SRGBColorSpace) : undefined;
+      // Dark look: unlit rooms sink into shadow; lit ones keep their colour, warmed by the light, by its brightness.
+      if (this.dark) {
+        if (live.light && lightCol) col.lerp(lightCol, 0.12).multiplyScalar(0.55 + 0.45 * live.light.level);
+        else col.multiplyScalar(0.26);
+      }
       m.floor.material.color.copy(col);
-      if (live.light) {
+      if (m.lamp) {
+        m.lamp.intensity = live.light ? (this.realistic ? 5 : 3.5) * (0.35 + 0.65 * live.light.level) : 0;
+        if (lightCol) m.lamp.color.copy(lightCol);
+      }
+      if (live.light && lightCol) {
         m.pool.visible = true;
-        m.pool.material.color.setRGB(live.light.rgb[0] / 255, live.light.rgb[1] / 255, live.light.rgb[2] / 255, THREE.SRGBColorSpace);
-        m.pool.material.opacity = 0.18 + 0.6 * live.light.level;
+        m.pool.material.color.copy(lightCol);
+        m.pool.material.opacity = this.dark ? 0.35 + 0.6 * live.light.level : 0.18 + 0.6 * live.light.level;
       } else {
         m.pool.visible = false;
       }
@@ -556,6 +607,7 @@ export class PlanScene {
   /** Feeds every linked piece its device's state, and starts or stops the animation loop as needed. */
   setStates(states: Record<string, HassEntity>) {
     setDaylight(states["sun.sun"]?.state !== "below_horizon");
+    this.lastSun = states["sun.sun"];
     this.followSun(states["sun.sun"]);
     for (const { piece, entity } of this.pieces.values()) piece.update(entity ? states[entity] : undefined);
     this.syncFeeds();
