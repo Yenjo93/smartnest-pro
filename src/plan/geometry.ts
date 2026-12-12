@@ -213,8 +213,24 @@ function gapsOn(floor: PlanFloor, l: Line, onlyOpen = false): [number, number][]
     const t = along(l, p.x, p.y);
     out.push([t - d.width / 2, t + d.width / 2]);
   }
+  // A door piece standing on a wall opens it too, so a smart door shows the way through when it's open.
+  if (!onlyOpen)
+    for (const f of floor.furniture ?? []) {
+      const w = DOOR_PIECES[f.type];
+      if (!w) continue;
+      let da = (((f.rot ?? 0) * Math.PI) / 180) % Math.PI;
+      if (da < 0) da += Math.PI;
+      const diff = Math.min(Math.abs(da - l.a), Math.PI - Math.abs(da - l.a));
+      if (diff > 0.17 || Math.abs(off(l, f.x, f.y)) > 0.2) continue;
+      const half = (w * (f.scale ?? 1) * (f.stretch ?? 1)) / 2;
+      const t = along(l, f.x, f.y);
+      out.push([t - half, t + half]);
+    }
   return out;
 }
+
+/** Pieces that cut their own opening in the wall they stand on, with their catalog width in metres. */
+const DOOR_PIECES: Record<string, number> = { door_smart: 0.95, garage_door: 2.6 };
 
 /** Every wall of a floor: room edges and drawn walls, merged where they overlap, with doorways and openings cut out. */
 export function walls(floor: PlanFloor): Segment[] {
