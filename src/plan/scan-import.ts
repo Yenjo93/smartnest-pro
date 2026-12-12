@@ -279,6 +279,7 @@ export function backOf(points: V3[], f: ReturnType<typeof footprint>): [number, 
 }
 
 /** Things whose shape has no back: their long side is their width. */
+const WALL_BACK = /^(tv|television|monitor|screen|storage|cabinet|dresser|wardrobe)/;
 const NO_BACK = /^(table|storage_shelf|shelf|bathtub|shower|stairs|oven|stove|dishwasher|refrigerator|washer|sink)/;
 
 // ---------- building the plan ----------
@@ -403,7 +404,9 @@ export function scanToFloor(parts: ScanPart[], sizeOf: (type: string) => { w: nu
     // Which way it faces: its own shape first (the tall back of a sofa, chair or bed), else its back to the
     // nearest wall. Things without a back keep their long side as their width.
     let front: [number, number] | undefined;
-    const back = NO_BACK.test(kind) ? undefined : backOf(pts, f);
+    // A screen's shape doesn't say which side is its front (a flat panel on a stand looks the same both ways):
+    // it faces away from the wall it stands against.
+    const back = NO_BACK.test(kind) || WALL_BACK.test(kind) ? undefined : backOf(pts, f);
     if (back) front = [-back[0], -back[1]];
     else {
       const axes: [number, number][] = NO_BACK.test(kind) ? [f.eu >= f.ev ? f.v : f.u] : [f.u, f.v];
