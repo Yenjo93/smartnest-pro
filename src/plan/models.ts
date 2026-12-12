@@ -72,14 +72,14 @@ export function loadModel(type: string): Promise<THREE.Object3D | undefined> {
 }
 
 /** A fitted copy of a type's model, ready to stand in for the procedural piece. Copies share geometry and textures. */
-export async function modelFor(type: string, shadows: boolean, height?: number): Promise<THREE.Group | undefined> {
+export async function modelFor(type: string, shadows: boolean, height?: number, w?: number, d?: number): Promise<THREE.Group | undefined> {
   const spec = MODEL_FILES[type];
   const cat = item(type);
   const src = await loadModel(type);
   if (!spec || !cat || !src) return undefined;
   const copy = src.clone(true);
   prepare(copy, shadows);
-  const g = fit(copy, spec, cat.w, cat.d, height);
+  const g = fit(copy, spec, w ?? cat.w, d ?? cat.d, height);
   g.userData.realModel = type;
   return g;
 }

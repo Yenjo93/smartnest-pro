@@ -12,6 +12,7 @@ import type { RoomLive } from "./live";
 import { pickHit, temperatureColor, validCamera, type CameraSnapshot } from "./upgrade";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { hasModel, modelFor } from "./models";
+import { hasModern, modernPiece } from "./modern";
 
 interface Colors {
   floor: string;
@@ -167,8 +168,8 @@ export class PlanScene {
       pm.dispose();
     }
     this.scene.environment = want ? this.envMap! : null;
-    this.renderer.toneMapping = want ? THREE.AgXToneMapping : THREE.NoToneMapping;
-    this.renderer.toneMappingExposure = want ? 1.15 : 1;
+    this.renderer.toneMapping = want ? THREE.NeutralToneMapping : THREE.NoToneMapping;
+    this.renderer.toneMappingExposure = 1;
     this.sunKey = "";
     this.setPalette(this.palette);
     this.scene.traverse((o) => {
@@ -363,12 +364,13 @@ export class PlanScene {
       piece.group.position.set(f.x, y, f.y);
       const sc = f.scale && f.scale > 0 ? f.scale : 1;
       const st = f.stretch && f.stretch > 0 ? f.stretch : 1;
-      piece.group.scale.set(sc * st, sc, sc);
+      const dp = f.depth && f.depth > 0 ? f.depth : 1;
+      piece.group.scale.set(sc * st, sc, sc * dp);
       piece.group.rotation.y = -THREE.MathUtils.degToRad(f.rot || 0);
       piece.group.userData.furnitureId = f.id;
       this.furnitureRoot.add(piece.group);
       this.pieces.set(f.id, { piece, entity: f.entity, x: f.x, y: f.y });
-      if (this.realistic && !piece.active && hasModel(f.type)) void this.swapInModel(piece.group, f.type, generation);
+      if (this.realistic && !piece.active && (hasModern(f.type) || hasModel(f.type))) void this.swapInModel(piece.group, f.type, st, dp, generation);
       if (piece.setPath) this.robotKeys.delete(f.id);
       if (f.source && piece.setPicture && this.hass) {
         const feed = new TvFeed(this.hass, f.source, (tex) => {
@@ -395,13 +397,17 @@ export class PlanScene {
     }
 
     for (const r of floor.rooms) {
-      const base = new THREE.Color(c.floor);
+      const finish = r.finish ?? finishFor(r.area);
+      // The realistic look gets real floor colours: warm oak planks, light stone tiles.
+      const lightPalette = this.palette === "light";
+      const base = new THREE.Color(
+        this.realistic ? (finish === "wood" ? (lightPalette ? "#c9a37b" : "#7c5f47") : lightPalette ? "#e6e2dc" : "#5f5a55") : c.floor,
+      );
       const pts = roomPts(r);
       const shape = new THREE.Shape(pts.map((p) => new THREE.Vector2(p.x, p.y)));
       // Built flat in x/y, then turned so plan y runs along 3D z and the slab sits just below y = 0.
       const floorGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.06, bevelEnabled: false }).rotateX(Math.PI / 2);
       // Real-looking floors (planks or tiles) unless effects are turned down for a slow screen.
-      const finish = finishFor(r.area);
       const map = this.shadows ? finishes()[finish] : null;
       if (map) map.repeat.setScalar(1 / TEXTURE_METRES[finish]);
       const floorMesh = new THREE.Mesh(floorGeo, new THREE.MeshStandardMaterial({ color: base.clone(), roughness: finish === "tile" ? 0.55 : 0.8, map }));
@@ -643,7 +649,19 @@ export class PlanScene {
    * Puts the real model in place of a piece's soft procedural shapes once it has loaded. The procedural meshes are
    * hidden, not removed: the piece keeps its id for taps and its reactions keep working on what remains.
    */
-  private async swapInModel(group: THREE.Group, type: string, generation: number) {
+  private async swapInModel(group: THREE.Group, type: string, st: number, dp: number, generation: number) {
+    const cat = item(type);
+    if (!cat) return;
+    // Built or fitted at the piece's real size, then undone from the piece's own stretch so nothing is squashed.
+    const w = cat.w * st, d = cat.d * dp;
+    const hide = () => { for (const child of group.children) if (!(child as THREE.Sprite).isSprite) child.visible = false; };
+    const modern = modernPiece(type, w, d);
+    if (modern) {
+      modern.scale.set(1 / st, 1, 1 / dp);
+      hide();
+      group.add(modern);
+      return;
+    }
     // Match the height of the plan's own piece: the plan draws furniture lower than life, to suit its short walls.
     const box = new THREE.Box3();
     group.updateMatrixWorld(true);
@@ -652,9 +670,10 @@ export class PlanScene {
     for (const child of group.children) if (!(child as THREE.Sprite).isSprite) box.expandByObject(child);
     group.rotation.y = rot; group.scale.copy(scale); group.updateMatrixWorld(true);
     const height = box.isEmpty() ? undefined : box.max.y - Math.max(0, box.min.y);
-    const model = await modelFor(type, this.shadows && !this.lightQuality, height);
+    const model = await modelFor(type, this.shadows && !this.lightQuality, height, w, d);
     if (!model || generation !== this.generation || !this.realistic || !group.parent) return;
-    for (const child of group.children) if (!(child as THREE.Sprite).isSprite) child.visible = false;
+    model.scale.set(1 / st, 1, 1 / dp);
+    hide();
     group.add(model);
     this.render();
   }

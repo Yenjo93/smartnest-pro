@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readScan,scanToFloor,pieceFor,kindOf} from '../src/plan/scan-import.ts';
+import {readScan,scanToFloor,pieceFor,kindOf,footprint,backOf} from '../src/plan/scan-import.ts';
 
 // A tiny made-up scan (not a real home): two rooms side by side, a doorway between them, a window, a sofa and a bed.
 function glb(nodes){
@@ -93,4 +93,18 @@ test('scan object kinds map to sensible pieces',()=>{
 
 test('rejects files that are not a scan',()=>{
   assert.throws(()=>readScan(new ArrayBuffer(40)),/not a .glb/);
+});
+
+test('a chair faces away from its tall back, at any angle',()=>{
+  // Seat corners low, back corners high along -z: it faces +z.
+  const seat=[[-0.2,0.45,-0.2],[0.2,0.45,-0.2],[0.2,0.45,0.2],[-0.2,0.45,0.2],[-0.2,0,-0.2],[0.2,0,0.2]];
+  const backZ=[[-0.2,0.9,-0.2],[0.2,0.9,-0.2]];
+  const pts=[...seat,...backZ];
+  const f=footprint(pts);
+  const b=backOf(pts,f);
+  assert.ok(b[1]<-0.9,'back is toward -z');
+  // Turned 30 degrees: the footprint follows the turn.
+  const a=Math.PI/6, turn=p=>[p[0]*Math.cos(a)-p[2]*Math.sin(a),p[1],p[0]*Math.sin(a)+p[2]*Math.cos(a)];
+  const f2=footprint(pts.map(turn));
+  assert.ok(Math.abs(f2.eu-0.4)<0.02&&Math.abs(f2.ev-0.4)<0.02);
 });

@@ -250,6 +250,8 @@ export interface PlanRoom {
   pts?: PlanPoint[];
   /** The HA Area this room is: its devices, lights and sensors drive the room's effects. */
   area?: string;
+  /** Floor finish. Missing means wood, or tiles when the area's name says kitchen, bathroom, hall… */
+  finish?: "wood" | "tile";
 }
 
 /**
@@ -299,6 +301,8 @@ export interface PlanFurniture {
   scale?: number;
   /** Extra stretch along the piece's width only (a longer counter, a wider wardrobe), 1 = as built. */
   stretch?: number;
+  /** Extra stretch along the piece's depth only (front to back), 1 = as built. Set by scan import. */
+  depth?: number;
   /** Screens: a camera showing what's on it (a TV capture card), drawn on the screen while it's on. */
   source?: string;
   /**

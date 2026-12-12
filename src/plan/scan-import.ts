@@ -26,6 +26,8 @@ export interface ScanPart {
   max: V3;
   /** Floors only: the outline, in order. */
   outline?: [number, number][];
+  /** Objects only: the mesh's points, to find which way it faces and how it's turned. */
+  points?: V3[];
 }
 
 export interface ScanResult {
@@ -172,7 +174,9 @@ export function readScan(buffer: ArrayBuffer): ScanPart[] {
       if (pts.length) {
         const min: V3 = [Infinity, Infinity, Infinity], max: V3 = [-Infinity, -Infinity, -Infinity];
         for (const p of pts) for (let c = 0; c < 3; c++) { min[c] = Math.min(min[c], p[c]); max[c] = Math.max(max[c], p[c]); }
-        parts.push({ name: n.name, min, max, outline: /^Floor_/i.test(n.name) ? outlineOf(pts, tris) : undefined });
+        const floor = /^Floor_/i.test(n.name);
+        const structural = /^(wall|joint|door|window|opening|ceiling)s?(_|$)/i.test(n.name);
+        parts.push({ name: n.name, min, max, outline: floor ? outlineOf(pts, tris) : undefined, points: floor || structural ? undefined : pts });
       }
     }
     for (const c of n.children ?? []) visit(c, m);
@@ -226,6 +230,57 @@ export function pieceFor(kind: string, size: { w: number; d: number; h: number; 
   return undefined;
 }
 
+// ---------- which way an object stands ----------
+
+/** The smallest rectangle around points seen from above: its centre, its axes and its size along each. */
+export function footprint(points: V3[]) {
+  let best = { area: Infinity, a: 0, cu: 0, cv: 0, eu: 0, ev: 0 };
+  for (let deg = 0; deg < 90; deg += 1) {
+    const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+    let mu = Infinity, Mu = -Infinity, mv = Infinity, Mv = -Infinity;
+    for (const p of points) {
+      const u = p[0] * c + p[2] * s, v = -p[0] * s + p[2] * c;
+      if (u < mu) mu = u; if (u > Mu) Mu = u; if (v < mv) mv = v; if (v > Mv) Mv = v;
+    }
+    const area = (Mu - mu) * (Mv - mv);
+    if (area < best.area - 1e-6) best = { area, a, cu: (mu + Mu) / 2, cv: (mv + Mv) / 2, eu: Mu - mu, ev: Mv - mv };
+  }
+  const c = Math.cos(best.a), s = Math.sin(best.a);
+  return {
+    x: best.cu * c - best.cv * s,
+    z: best.cu * s + best.cv * c,
+    u: [c, s] as [number, number],
+    v: [-s, c] as [number, number],
+    eu: best.eu,
+    ev: best.ev,
+  };
+}
+
+/**
+ * The way an object's front points (x, z), from its shape: the tall part of a sofa, chair or bed is its back.
+ * Undefined when the shape doesn't say (tables, boxes).
+ */
+export function backOf(points: V3[], f: ReturnType<typeof footprint>): [number, number] | undefined {
+  let lo = Infinity, hi = -Infinity;
+  for (const p of points) { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); }
+  const cut = lo + (hi - lo) * 0.72;
+  let n = 0, du = 0, dv = 0;
+  for (const p of points) {
+    if (p[1] < cut) continue;
+    const dx = p[0] - f.x, dz = p[2] - f.z;
+    du += dx * f.u[0] + dz * f.u[1];
+    dv += dx * f.v[0] + dz * f.v[1];
+    n++;
+  }
+  if (!n) return undefined;
+  const ru = du / n / Math.max(0.05, f.eu), rv = dv / n / Math.max(0.05, f.ev);
+  if (Math.max(Math.abs(ru), Math.abs(rv)) < 0.12) return undefined;
+  return Math.abs(ru) >= Math.abs(rv) ? [f.u[0] * Math.sign(ru), f.u[1] * Math.sign(ru)] : [f.v[0] * Math.sign(rv), f.v[1] * Math.sign(rv)];
+}
+
+/** Things whose shape has no back: their long side is their width. */
+const NO_BACK = /^(table|storage_shelf|shelf|bathtub|shower|stairs|oven|stove|dishwasher|refrigerator|washer|sink)/;
+
 // ---------- building the plan ----------
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -257,8 +312,10 @@ export function scanToFloor(parts: ScanPart[], sizeOf: (type: string) => { w: nu
     const pts = f.outline && f.outline.length >= 3 ? f.outline.map(([x, z]) => P(x, z)) : undefined;
     const a = P(f.min[0], f.min[2]), b = P(f.max[0], f.max[2]);
     const rect = !pts || (pts.length === 4 && pts.every((p) => (p.x === a.x || p.x === b.x) && (p.y === a.y || p.y === b.y)));
-    rooms.push({ id, x: a.x, y: a.y, w: r2(b.x - a.x), h: r2(b.y - a.y), ...(rect ? {} : { pts }) });
-    roomNames[id] = f.name.replace(/^Floor_/i, "").replace(/_/g, " ").trim();
+    const name = f.name.replace(/^Floor_/i, "").replace(/_/g, " ").trim();
+    const finish = /kitchen|bath|wc|toilet|laundry|shower|hall|entr|corridor|balcon|terrace|garage/i.test(name) ? "tile" : "wood";
+    rooms.push({ id, x: a.x, y: a.y, w: r2(b.x - a.x), h: r2(b.y - a.y), ...(rect ? {} : { pts }), finish });
+    roomNames[id] = name;
   });
   const roomAt = (x: number, y: number) => rooms.find((r) => insidePoly(r.pts ?? [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y }, { x: r.x + r.w, y: r.y + r.h }, { x: r.x, y: r.y + r.h }], x, y));
 
@@ -316,42 +373,69 @@ export function scanToFloor(parts: ScanPart[], sizeOf: (type: string) => { w: nu
   });
 
   const structural = /^(wall|joint|door|window|opening|floor|ceiling)s?(_|$)/i;
+  // Distance from a plan point to the nearest edge of a room: how close something stands to a wall.
+  const wallDist = (r: PlanRoom, x: number, y: number) => {
+    const pts = outline(r);
+    let best = Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / L));
+      best = Math.min(best, Math.hypot(a.x + dx * t - x, a.y + dy * t - y));
+    }
+    return best;
+  };
   let n = 0;
   for (const p of parts) {
     if (structural.test(p.name) || /^(polycam|appliances|fixtures|furniture|objects)$/i.test(p.name)) continue;
     const kind = kindOf(p.name);
-    const sx = p.max[0] - p.min[0], sz = p.max[2] - p.min[2];
-    const c = P((p.min[0] + p.max[0]) / 2, (p.min[2] + p.max[2]) / 2);
+    const pts = p.points?.length ? p.points : ([p.min, [p.max[0], p.min[1], p.min[2]], p.max, [p.min[0], p.max[1], p.max[2]]] as V3[]);
+    const f = footprint(pts);
+    const c = P(f.x, f.z);
     const room = roomAt(c.x, c.y);
-    const type = pieceFor(kind, { w: sx, d: sz, h: p.max[1] - p.min[1], bottom: p.min[1] }, room ? roomNames[room.id] : "");
+    const h = p.max[1] - p.min[1];
+    const type = pieceFor(kind, { w: Math.max(f.eu, f.ev), d: Math.min(f.eu, f.ev), h, bottom: p.min[1] }, room ? roomNames[room.id] : "");
     const cat = type ? sizeOf(type) : undefined;
     if (!type || !cat) {
       skipped.push(kind);
       continue;
     }
-    // Long side along the catalog's long side; then face into the room (away from the nearest wall).
-    const alongX = sx >= sz;
-    const catAlongX = cat.w >= cat.d;
-    let rot = alongX === catAlongX ? 0 : 90;
-    const w = alongX === catAlongX ? sx : sz;
-    const d = alongX === catAlongX ? sz : sx;
-    if (room) {
-      const cx = room.x + room.w / 2, cy = room.y + room.h / 2;
-      // Front of a piece at rot r points (-sin r, cos r) on the plan; pick the way that looks into the room.
-      const options = [rot, rot + 180];
-      const score = (r: number) => -Math.sin((r * Math.PI) / 180) * (cx - c.x) + Math.cos((r * Math.PI) / 180) * (cy - c.y);
-      rot = score(options[0]) >= score(options[1]) ? options[0] : options[1];
+    // Which way it faces: its own shape first (the tall back of a sofa, chair or bed), else its back to the
+    // nearest wall. Things without a back keep their long side as their width.
+    let front: [number, number] | undefined;
+    const back = NO_BACK.test(kind) ? undefined : backOf(pts, f);
+    if (back) front = [-back[0], -back[1]];
+    else {
+      const axes: [number, number][] = NO_BACK.test(kind) ? [f.eu >= f.ev ? f.v : f.u] : [f.u, f.v];
+      let bestDist = Infinity;
+      for (const ax of axes) {
+        const e = ax === f.u ? f.eu : f.ev;
+        for (const sgn of [1, -1]) {
+          const bx = c.x + ax[0] * sgn * e / 2, by = c.y + ax[1] * sgn * e / 2;
+          const d = room ? wallDist(room, bx, by) : 0;
+          if (d < bestDist) { bestDist = d; front = [-ax[0] * sgn, -ax[1] * sgn]; }
+        }
+      }
     }
-    const scale = Math.min(2, Math.max(0.5, d / cat.d));
-    const stretch = Math.min(3, Math.max(0.3, w / (cat.w * scale)));
+    front ??= [0, 1];
+    const alongU = Math.abs(front[0] * f.u[0] + front[1] * f.u[1]) > 0.7;
+    const d = alongU ? f.eu : f.ev;
+    const w = alongU ? f.ev : f.eu;
+    // Front of a piece at rot r points (-sin r, cos r) on the plan.
+    let rot = (Math.atan2(-front[0], front[1]) * 180) / Math.PI;
+    const snap = Math.round(rot / 90) * 90;
+    if (Math.abs(rot - snap) < 4) rot = snap;
+    rot = Math.round(((rot % 360) + 360) % 360);
+    const stretch = Math.min(3, Math.max(0.3, w / cat.w));
+    const depth = Math.min(3, Math.max(0.3, d / cat.d));
     furniture.push({
       id: `scan_${kind}_${++n}`,
       type,
       x: c.x,
       y: c.y,
-      rot: rot % 360,
-      ...(Math.abs(scale - 1) > 0.05 ? { scale: r2(scale) } : {}),
+      rot,
       ...(Math.abs(stretch - 1) > 0.05 ? { stretch: r2(stretch) } : {}),
+      ...(Math.abs(depth - 1) > 0.05 ? { depth: r2(depth) } : {}),
     });
   }
 
