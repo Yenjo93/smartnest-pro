@@ -303,6 +303,8 @@ export interface PlanFurniture {
   stretch?: number;
   /** Extra stretch along the piece's depth only (front to back), 1 = as built. Set by scan import. */
   depth?: number;
+  /** A picture the user uploaded for this piece: it stands in the plan in place of the drawn piece. */
+  image?: string;
   /** Screens: a camera showing what's on it (a TV capture card), drawn on the screen while it's on. */
   source?: string;
   /**

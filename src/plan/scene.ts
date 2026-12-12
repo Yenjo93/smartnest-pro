@@ -10,6 +10,9 @@ import { patternTexture } from "./floor-textures";
 import { finishOf } from "./floor-finishes";
 import { item, pieceZ } from "./catalog";
 import type { RoomLive } from "./live";
+
+/** Pictures users uploaded for pieces, loaded once per URL and kept across rebuilds. */
+const photoCache = new Map<string, THREE.Texture>();
 import { pickHit, temperatureColor, validCamera, type CameraSnapshot } from "./upgrade";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { hasModel, modelFor } from "./models";
@@ -374,7 +377,8 @@ export class PlanScene {
       piece.group.userData.furnitureId = f.id;
       this.furnitureRoot.add(piece.group);
       this.pieces.set(f.id, { piece, entity: f.entity, x: f.x, y: f.y, type: f.type });
-      if (this.realistic && !piece.active && (hasModern(f.type) || hasModel(f.type))) void this.swapInModel(piece.group, f.type, st, dp, generation);
+      if (f.image) this.photoPiece(piece.group, f.type, f.image, sc, st);
+      else if (this.realistic && !piece.active && (hasModern(f.type) || hasModel(f.type))) void this.swapInModel(piece.group, f.type, st, dp, generation);
       if (piece.setPath) this.robotKeys.delete(f.id);
       if (f.source && piece.setPicture && this.hass) {
         const feed = new TvFeed(this.hass, f.source, (tex) => {
@@ -684,6 +688,43 @@ export class PlanScene {
     hide();
     group.add(model);
     this.render();
+  }
+
+  /**
+   * Shows the user's own picture of a piece: a standing cut-out, as wide as the piece, that always turns to face the
+   * camera. The drawn piece is hidden but its glow stays, so a linked device still lights up around it.
+   */
+  private photoPiece(group: THREE.Group, type: string, url: string, sc: number, st: number) {
+    const cat = item(type);
+    if (!cat) return;
+    let tex = photoCache.get(url);
+    if (!tex) {
+      tex = new THREE.TextureLoader().load(url, () => this.render());
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      photoCache.set(url, tex);
+    }
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, alphaTest: 0.08 }));
+    sprite.center.set(0.5, 0);
+    sprite.userData.photo = true;
+    const fit = () => {
+      const img = tex.image as { width?: number; height?: number } | undefined;
+      const aspect = img?.width && img.height ? img.height / img.width : 1;
+      // As wide as the piece (at least a hand's width), never taller than a metre on the plan's scale.
+      let w = Math.max(0.18, cat.w * sc * st), h = w * aspect;
+      if (h > 1) (w /= h), (h = 1);
+      sprite.scale.set(w / (sc * st), h / sc, 1);
+    };
+    fit();
+    if (!(tex.image as { width?: number } | undefined)?.width) {
+      const check = () => {
+        if ((tex.image as { width?: number } | undefined)?.width) return fit(), this.render();
+        if (sprite.parent) setTimeout(check, 150);
+      };
+      setTimeout(check, 150);
+    }
+    for (const child of group.children) if (!(child as THREE.Sprite).isSprite) child.visible = false;
+    group.add(sprite);
   }
 
   /** Outlines a piece's footprint on the floor, for arranging; undefined clears it. */

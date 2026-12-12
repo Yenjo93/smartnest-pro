@@ -25,6 +25,7 @@ import {
 import { CATALOG, CATEGORIES, PICTURE_TYPES, item, itemName, pieceZ, type Category } from "./catalog";
 import { entityOptions, fieldStyles } from "../ui/fields";
 import "../ui/entity-search";
+import { uploadImage } from "./upload-image";
 import { areas, entitiesIn, nameOf } from "../ha";
 import type { Ctx } from "../ctx";
 import type { PlanFloor, PlanPoint, PlanRoom } from "../types";
@@ -87,6 +88,7 @@ export class SnPlanEditor extends LitElement {
   @state() private selVertex?: number;
   @state() private drag?: Drag;
   @state() private uploading = false;
+  @state() private photoBusy = false;
   /** Catalog piece waiting to be placed with the next tap. */
   @state() private placing?: string;
   @state() private category: Category = "smart";
@@ -526,6 +528,14 @@ export class SnPlanEditor extends LitElement {
           floor.furniture = (floor.furniture ?? []).map(piece => piece.id === sel.id ? { ...piece, locked: !isLocked(piece) } : piece);
         })}>${icon(mdiLockOutline, 18)}${this.text(isLocked(sel) ? "فتح القفل" : "قفل القطعة", isLocked(sel) ? "Unlock" : "Lock piece")}</button>
         <label class="field inline"><span>${this.text("اسم القطعة", "Piece label")}</span><input maxlength="80" ?disabled=${isLocked(sel)} .value=${labelOf(sel) ?? ""} @change=${(event: Event) => this.setFurn(sel.id, piece => Object.assign(piece, { label: (event.target as HTMLInputElement).value.trim().slice(0, 80) }))}></label>
+        <div class="piece-photo">
+          ${sel.image ? html`<img src=${sel.image} alt="" />` : nothing}
+          <label class="upload">
+            ${icon(mdiImageOutline, 18)}${this.photoBusy ? t("uploading") : sel.image ? this.text("غيّر الصورة", "Change picture") : this.text("صورة للقطعة", "Picture for this piece")}
+            <input type="file" accept="image/png,image/jpeg,image/webp" hidden @change=${(e: Event) => this.piecePhoto(sel.id, e)} />
+          </label>
+          ${sel.image ? html`<button class="soft" @click=${() => this.setFurn(sel.id, (f) => delete f.image)}>${this.text("شيل الصورة", "Remove picture")}</button>` : nothing}
+        </div>
         <div class="rot">
           <button aria-label="-15°" @click=${() => this.rotateFurniture(-15)}>${icon(mdiRotateLeft, 18)}</button>
           <button aria-label="90°" @click=${() => this.rotateFurniture(90)}>${icon(mdiRotate3dVariant, 18)}90°</button>
@@ -630,6 +640,23 @@ export class SnPlanEditor extends LitElement {
         )}
       </div>
     </div>`;
+  }
+
+  /** A picture for one piece: shown on the plan in place of the drawn piece. */
+  private async piecePhoto(id: string, e: Event) {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    this.photoBusy = true;
+    try {
+      const url = await uploadImage(this.ctx.hass, file);
+      this.setFurn(id, (f) => (f.image = url));
+    } catch {
+      this.ctx.toast(this.ctx.t("upload_failed"));
+    } finally {
+      this.photoBusy = false;
+    }
   }
 
   private async upload(e: Event) {
@@ -1311,6 +1338,19 @@ export class SnPlanEditor extends LitElement {
       }
       .field.grow {
         flex: 1;
+      }
+      .piece-photo {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .piece-photo img {
+        width: 44px;
+        height: 44px;
+        object-fit: contain;
+        border-radius: 10px;
+        background: color-mix(in srgb, var(--sn-text) 6%, transparent);
       }
       .upload,
       .danger {

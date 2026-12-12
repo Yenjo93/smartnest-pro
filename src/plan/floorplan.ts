@@ -26,7 +26,11 @@ import {
   mdiSofaSingleOutline,
   mdiCheck,
   mdiLinkVariant,
+  mdiImageOutline,
+  mdiImageRemoveOutline,
+  mdiProgressUpload,
 } from "@mdi/js";
+import { uploadImage } from "./upload-image";
 import { CATALOG, CATEGORIES, item, type Category } from "./catalog";
 import { FINISHES, finishOf } from "./floor-finishes";
 import { newId } from "../config";
@@ -129,6 +133,7 @@ export class SnFloorplan extends LitElement {
   @state() private placing?: string;
   @state() private linkMenu = false;
   @state() private linkQuery = "";
+  @state() private photoBusy = false;
   /** When on, tapping a device glides to it and opens its controls instead of switching it. Per screen. */
   @state() private tapZoom = readPref("sn-plan-tapzoom") === "1";
   @state() private view: ViewKey = ((readPref("sn-plan-view") as ViewKey) in VIEW_ANGLES ? readPref("sn-plan-view") : "normal") as ViewKey;
@@ -554,11 +559,35 @@ export class SnFloorplan extends LitElement {
       ${cat?.domains
         ? html`<button class=${f.entity ? "linked" : ""} title=${f.entity ? nameOf(this.ctx.hass, f.entity) : this.text("اربط جهاز", "Link a device")} @click=${() => ((this.linkMenu = !this.linkMenu), (this.linkQuery = ""))}>${icon(mdiLinkVariant, 18)}</button>`
         : nothing}
+      <label class="photo ${f.image ? "linked" : ""}" title=${this.text("صورة للقطعة", "Picture for this piece")}>
+        ${icon(this.photoBusy ? mdiProgressUpload : mdiImageOutline, 18)}
+        <input type="file" accept="image/png,image/jpeg,image/webp" hidden @change=${(e: Event) => this.pickPhoto(f.id, e)} />
+      </label>
+      ${f.image
+        ? html`<button title=${this.text("شيل الصورة", "Remove picture")} @click=${() => this.setPiece(f.id, (p) => delete p.image)}>${icon(mdiImageRemoveOutline, 18)}</button>`
+        : nothing}
       <button title=${this.text("نسخة", "Duplicate")} @click=${() => this.duplicatePiece(f.id)}>${icon(mdiContentCopy, 18)}</button>
       <button class="danger" title=${this.text("احذف", "Delete")} @click=${() => this.deletePiece(f.id)}>${icon(mdiDeleteOutline, 18)}</button>
       <button title=${this.text("إعدادات أكثر", "More settings")} @click=${() => openPlanEditor(this.ctx)}>${icon(mdiDotsHorizontal, 18)}</button>
       <button title=${this.text("تم", "Done")} @click=${() => ((this.arrangePiece = undefined), this.scene?.select(undefined))}>${icon(mdiCheck, 18)}</button>
     </div>`;
+  }
+
+  /** Uploads a picture and puts it on the piece in place of the drawn one. */
+  private async pickPhoto(id: string, e: Event) {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    this.photoBusy = true;
+    try {
+      const url = await uploadImage(this.ctx.hass, file);
+      this.setPiece(id, (p) => (p.image = url));
+    } catch {
+      this.ctx.toast(this.ctx.t("upload_failed"));
+    } finally {
+      this.photoBusy = false;
+    }
   }
 
   /** Floor swatches for the picked room, with one tap for every room. */
@@ -1752,7 +1781,8 @@ export class SnFloorplan extends LitElement {
         color: var(--sn-text);
       }
       .arrange-bar button,
-      .arrange-bar .swap {
+      .arrange-bar .swap,
+      .arrange-bar .photo {
         position: relative;
         display: inline-grid;
         place-items: center;
@@ -1765,7 +1795,8 @@ export class SnFloorplan extends LitElement {
         cursor: pointer;
       }
       .arrange-bar button:hover,
-      .arrange-bar .swap:hover {
+      .arrange-bar .swap:hover,
+      .arrange-bar .photo:hover {
         background: color-mix(in srgb, var(--sn-accent) 18%, transparent);
       }
       .arrange-bar .danger {
@@ -1957,7 +1988,8 @@ export class SnFloorplan extends LitElement {
       .entities .unlink {
         color: #e0645a;
       }
-      .arrange-bar button.linked {
+      .arrange-bar button.linked,
+      .arrange-bar .photo.linked {
         color: var(--sn-accent);
       }
       .arrange-hint.placing {
