@@ -2,6 +2,7 @@ import { LitElement, css, html, nothing, svg } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import {
   mdiCheck,
+  mdiCubeScan,
   mdiClose,
   mdiDelete,
   mdiDoorOpen,
@@ -660,6 +661,50 @@ export class SnPlanEditor extends LitElement {
     this.setTool(this.tool);
   }
 
+  /**
+   * Adds a new floor from a LiDAR scan (.glb from Polycam or another RoomPlan app): rooms, doorways, windows and
+   * furniture. Rooms whose scanned name matches a Home Assistant area are linked to it. Nothing existing changes,
+   * and the result is only kept when the plan is saved.
+   */
+  private async importScan(e: Event) {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    const ar = this.ctx.lang === "ar";
+    try {
+      const { readScan, scanToFloor } = await import("./scan-import");
+      const result = scanToFloor(readScan(await file.arrayBuffer()), (type) => item(type));
+      const norm = (v: string) => v.toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, "");
+      const byName = new Map(areas(this.ctx.hass).map((a) => [norm(a.name), a.area_id]));
+      const ids = new Map<string, string>();
+      const floor = result.floor;
+      floor.id = newId();
+      floor.name = file.name.replace(/\.glb$/i, "") || (ar ? "مسح" : "Scan");
+      for (const r of floor.rooms) {
+        const id = newId();
+        ids.set(r.id, id);
+        const area = byName.get(norm(result.roomNames[r.id] ?? ""));
+        r.id = id;
+        if (area) r.area = area;
+      }
+      for (const d of floor.doors) d.id = newId();
+      for (const f of floor.furniture ?? []) f.id = newId();
+      floor.walls = [];
+      this.mutate((d) => d.plan.floors.push(floor));
+      this.floorId = floor.id;
+      this.setTool(this.tool);
+      const linked = floor.rooms.filter((r) => r.area).length;
+      this.ctx.toast(
+        ar
+          ? `انضاف المسح: ${floor.rooms.length} غرف (${linked} مربوطة)، ${floor.doors.length} أبواب، ${floor.furniture?.length ?? 0} قطعة. احفظ لتثبيته.`
+          : `Scan added: ${floor.rooms.length} rooms (${linked} linked), ${floor.doors.length} doors, ${floor.furniture?.length ?? 0} pieces. Save to keep it.`,
+      );
+    } catch (err) {
+      this.ctx.toast((ar ? "ما قدرت أقرأ المسح: " : "Couldn't read the scan: ") + ((err as Error).message ?? ""));
+    }
+  }
+
   private removeFloor(id: string) {
     this.mutate((d) => (d.plan.floors = d.plan.floors.filter((f) => f.id !== id)));
     this.floorId = undefined;
@@ -840,6 +885,9 @@ export class SnPlanEditor extends LitElement {
             (f) => html`<button class=${f.id === this.floor?.id ? "on" : ""} @click=${() => ((this.floorId = f.id), this.setTool(this.tool))}>${f.name}</button>`,
           )}
           <button class="add" aria-label=${t("add_floor")} title=${t("add_floor")} @click=${this.addFloor}>${icon(mdiPlus, 18)}</button>
+          <label class="add scan" title=${this.ctx.lang === "ar" ? "استيراد مسح LiDAR (.glb من Polycam)" : "Import a LiDAR scan (.glb from Polycam)"}>
+            ${icon(mdiCubeScan, 18)}<input type="file" accept=".glb,model/gltf-binary" hidden @change=${this.importScan} />
+          </label>
         </div>
         <div class="tools" role="group">
           ${tools.map(([k, ic, label]) => html`<button class=${this.tool === k ? "on" : ""} @click=${() => this.setTool(k)}>${icon(ic, 18)}${label}</button>`)}
@@ -1005,6 +1053,14 @@ export class SnPlanEditor extends LitElement {
       }
       .floors .add {
         padding: 0 10px;
+      }
+      .floors label.scan {
+        display: inline-flex;
+        align-items: center;
+        height: 36px;
+        border-radius: 999px;
+        color: var(--sn-text);
+        cursor: pointer;
       }
       .hint {
         margin: 0;

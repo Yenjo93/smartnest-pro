@@ -1435,6 +1435,9 @@ export function buildPiece(type: string, m: Mats, env: BuildEnv): Piece {
       g.add(table(m, 1.5, 0.85, 0.47));
       seatsAround(g, m, 1.5, 0.85, 3);
       return still(g);
+    case "dining_table":
+      g.add(table(m, 1.6, 0.9, 0.47));
+      return still(g);
     case "dining_4":
       g.add(table(m, 1.1, 0.8, 0.47));
       seatsAround(g, m, 1.1, 0.8, 2);

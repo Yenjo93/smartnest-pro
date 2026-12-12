@@ -119,6 +119,9 @@ export interface ProConfig {
     default_room?: string;
     performance?: "auto" | "light" | "high";
     plan_view?: "3d" | "2d";
+    /** "realistic": real-world lighting and reflections, and real 3D models for the furniture that has one.
+     * Missing or "classic" keeps the soft clay look. Low-effects screens always draw the classic look. */
+    plan_style?: "classic" | "realistic";
     font_scale?: number;
     high_contrast?: boolean;
     /** Kiosk mode PIN: needed to edit or leave kiosk mode on a device that has it on. */

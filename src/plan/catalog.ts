@@ -145,6 +145,7 @@ export const CATALOG: CatalogItem[] = [
   it("trash", "kitchen", "Trash bin", "زبالة", I.mdiTrashCanOutline, 0.35, 0.35),
   it("dining", "kitchen", "Dining table (6)", "طاولة سفرة 6", I.mdiTableChair, 1.8, 1.6),
   it("dining_4", "kitchen", "Dining table (4)", "طاولة سفرة 4", I.mdiTableChair, 1.3, 1.4),
+  it("dining_table", "kitchen", "Dining table (no chairs)", "طاولة سفرة بلا كراسي", I.mdiTableFurniture, 1.6, 0.9),
   it("table_round", "kitchen", "Round table", "طاولة مدورة", I.mdiTableChair, 1.4, 1.4),
   it("bar_counter", "kitchen", "Bar counter", "بار", I.mdiCountertop, 1.8, 0.5),
   it("stool", "kitchen", "Bar stool", "كرسي بار", I.mdiStool, 0.4, 0.4),

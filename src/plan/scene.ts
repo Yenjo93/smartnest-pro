@@ -10,6 +10,8 @@ import { TEXTURE_METRES, finishFor, finishes } from "./floor-textures";
 import { item, pieceZ } from "./catalog";
 import type { RoomLive } from "./live";
 import { pickHit, temperatureColor, validCamera, type CameraSnapshot } from "./upgrade";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { hasModel, modelFor } from "./models";
 
 interface Colors {
   floor: string;
@@ -117,6 +119,11 @@ export class PlanScene {
   private hideFrontWalls = false;
   private heatmap = false;
   private viewBeforeFlat?: { elevation: number; azimuth: number };
+  /** The realistic look: image-based light from a soft studio room, filmic tone mapping, real models. */
+  private realistic = false;
+  private envMap?: THREE.Texture;
+  /** Bumped on every rebuild, so a model that arrives late never lands in a newer plan. */
+  private generation = 0;
   private hemi: THREE.HemisphereLight;
   private sun: THREE.DirectionalLight;
   /** Called after every render, so the HTML icons can follow the camera. */
@@ -146,10 +153,42 @@ export class PlanScene {
     this.scene.add(this.hemi, this.sun, this.sun.target, this.group);
   }
 
+  /**
+   * Turns the realistic look on or off. Light-quality screens never get it. Returns true when it changed, so the
+   * caller rebuilds the plan (models are swapped in while building).
+   */
+  setRealistic(on: boolean): boolean {
+    const want = on && !this.lightQuality;
+    if (want === this.realistic) return false;
+    this.realistic = want;
+    if (want && !this.envMap) {
+      const pm = new THREE.PMREMGenerator(this.renderer);
+      this.envMap = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+      pm.dispose();
+    }
+    this.scene.environment = want ? this.envMap! : null;
+    this.renderer.toneMapping = want ? THREE.AgXToneMapping : THREE.NoToneMapping;
+    this.renderer.toneMappingExposure = want ? 1.15 : 1;
+    this.sunKey = "";
+    this.setPalette(this.palette);
+    this.scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material;
+      for (const mat of Array.isArray(m) ? m : m ? [m] : []) mat.needsUpdate = true;
+    });
+    this.render();
+    return true;
+  }
+
+  /** The environment light already brightens everything in the realistic look, so the plain lights step back. */
+  private get ambientScale() {
+    return this.realistic ? 0.45 : 1;
+  }
+
   /** Live quality changes never require rebuilding the plan or losing camera position. */
   setQuality(light: boolean) {
     if (this.lightQuality === light) return;
     this.lightQuality = light;
+    if (light && this.realistic) this.setRealistic(false);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, light ? 1 : 2));
     this.renderer.shadowMap.enabled = this.shadows && !light;
     this.sun.castShadow = this.shadows && !light;
@@ -211,8 +250,8 @@ export class PlanScene {
     const low = 1 - THREE.MathUtils.clamp(elevation / 25, 0, 1);
     const warm = new THREE.Color("#ffb27a");
     this.sun.color.set("#ffffff").lerp(warm, low * day);
-    this.sun.intensity = this.colors.sun * (0.25 + 0.75 * day);
-    this.hemi.intensity = this.colors.hemi * (0.55 + 0.45 * day);
+    this.sun.intensity = this.colors.sun * (0.25 + 0.75 * day) * (this.realistic ? 1.6 : 1);
+    this.hemi.intensity = this.colors.hemi * (0.55 + 0.45 * day) * this.ambientScale;
     if (Number.isFinite(azimuth)) {
       const a = THREE.MathUtils.degToRad(azimuth);
       const h = Math.min(16, Math.max(4, Math.tan(THREE.MathUtils.degToRad(Math.max(10, elevation))) * 12));
@@ -229,8 +268,8 @@ export class PlanScene {
     this.colors = PALETTES[p];
     this.hemi.color.set(this.colors.sky);
     this.hemi.groundColor.set(this.colors.ground);
-    this.hemi.intensity = this.colors.hemi;
-    this.sun.intensity = this.colors.sun;
+    this.hemi.intensity = this.colors.hemi * this.ambientScale;
+    this.sun.intensity = this.colors.sun * (this.realistic ? 1.6 : 1);
   }
 
   resize(w: number, h: number) {
@@ -313,6 +352,7 @@ export class PlanScene {
     if (this.mats) for (const v of Object.values(this.mats)) if (v instanceof THREE.Material) v.dispose();
     this.mats = makeMats(this.palette, this.glow);
     this.floor = floor;
+    const generation = ++this.generation;
     this.robotKeys.clear();
     this.wallH = floor.wallHeight && floor.wallHeight > 0.3 ? floor.wallHeight : WALL_H;
     for (const f of floor.furniture ?? []) {
@@ -328,6 +368,7 @@ export class PlanScene {
       piece.group.userData.furnitureId = f.id;
       this.furnitureRoot.add(piece.group);
       this.pieces.set(f.id, { piece, entity: f.entity, x: f.x, y: f.y });
+      if (this.realistic && !piece.active && hasModel(f.type)) void this.swapInModel(piece.group, f.type, generation);
       if (piece.setPath) this.robotKeys.delete(f.id);
       if (f.source && piece.setPicture && this.hass) {
         const feed = new TvFeed(this.hass, f.source, (tex) => {
@@ -596,6 +637,26 @@ export class PlanScene {
       this.anim = any ? requestAnimationFrame(loop) : 0;
     };
     this.anim = requestAnimationFrame(loop);
+  }
+
+  /**
+   * Puts the real model in place of a piece's soft procedural shapes once it has loaded. The procedural meshes are
+   * hidden, not removed: the piece keeps its id for taps and its reactions keep working on what remains.
+   */
+  private async swapInModel(group: THREE.Group, type: string, generation: number) {
+    // Match the height of the plan's own piece: the plan draws furniture lower than life, to suit its short walls.
+    const box = new THREE.Box3();
+    group.updateMatrixWorld(true);
+    const rot = group.rotation.y, scale = group.scale.clone();
+    group.rotation.y = 0; group.scale.set(1, 1, 1); group.updateMatrixWorld(true);
+    for (const child of group.children) if (!(child as THREE.Sprite).isSprite) box.expandByObject(child);
+    group.rotation.y = rot; group.scale.copy(scale); group.updateMatrixWorld(true);
+    const height = box.isEmpty() ? undefined : box.max.y - Math.max(0, box.min.y);
+    const model = await modelFor(type, this.shadows && !this.lightQuality, height);
+    if (!model || generation !== this.generation || !this.realistic || !group.parent) return;
+    for (const child of group.children) if (!(child as THREE.Sprite).isSprite) child.visible = false;
+    group.add(model);
+    this.render();
   }
 
   /** The furniture piece under a pixel, if any. */

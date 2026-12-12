@@ -219,9 +219,11 @@ export class SnFloorplan extends LitElement {
     if (this.scene || this.loading) return this.loading;
     const host = this.renderRoot.querySelector(".canvas") as HTMLElement | null;
     if (!host) return;
-    this.loading = import("./scene")
-      .then(({ PlanScene }) => {
+    this.loading = Promise.all([import("./scene"), import("./models")])
+      .then(([{ PlanScene }, { setModelBase }]) => {
         if (!this.isConnected) return;
+        // Real furniture models sit next to the static files: /smartnest_pro_static/models/.
+        setModelBase(this.ctx.assetBase.replace(/static\/?$/, "models"));
         const scene = new PlanScene(host, this.ctx.palette, true);
         scene.onRender = () => this.requestUpdate();
         // TVs show what's on them on the Home plan, not in the robot's room picker.
@@ -254,6 +256,8 @@ export class SnFloorplan extends LitElement {
     const floor = this.floor;
     if (!scene || !floor) return;
     scene.setQuality(this.lightQuality);
+    // The realistic look swaps real models in while building, so a change rebuilds the plan.
+    if (scene.setRealistic(this.ctx.config.settings.plan_style === "realistic" && !this.pick)) this.builtKey = "";
     scene.setFlatView(this.isFlat, false);
     if (this.palette !== this.ctx.palette) {
       this.palette = this.ctx.palette;
