@@ -195,6 +195,7 @@ export class SmartNestProPanel extends LitElement {
   private unsub?: () => void;
   private resize = new ResizeObserver(([e]) => (this.width = e.contentRect.width));
   private toastTimer?: number;
+  private actionTimer?: number;
 
   connectedCallback() {
     super.connectedCallback();
@@ -556,8 +557,13 @@ export class SmartNestProPanel extends LitElement {
         this.failedAction=undefined;
         return result;
       } catch (error) {
-        this.actionState = ar ? 'تعذّر تنفيذ الأمر. تحقّق من اتصال الجهاز وصلاحياتك.' : 'Action failed. Check the device connection and your permissions.';
+        // One short line that names what failed, gone by itself after 10 s.
+        const ids = typeof data.entity_id === 'string' ? [data.entity_id] : Array.isArray(data.entity_id) ? data.entity_id.map(String) : [];
+        const what = ids.length ? nameOf(this.hass!, ids[0]) + (ids.length > 1 ? ' +' + (ids.length - 1) : '') : '';
+        this.actionState = ar ? (what ? `ما زبط: ${what}` : 'ما زبط الأمر') : (what ? `Didn't work: ${what}` : "Didn't work");
         this.failedAction = () => this.runAction(domain, service, data);
+        clearTimeout(this.actionTimer);
+        this.actionTimer = window.setTimeout(() => { this.actionState = ''; this.failedAction = undefined; }, 10000);
         // Existing components often fire without awaiting; keep failures visible without unhandled promises.
         throw error;
       } finally { this.pendingActions.delete(key); }
@@ -1150,7 +1156,7 @@ export class SmartNestProPanel extends LitElement {
             <main>${this.animated(page)}</main>
           </div>`}
       ${this.previewConfig ? html`<div role="status" style="position:fixed;top:12px;inset-inline:12px;z-index:101;background:#284c3b;color:#fff;padding:12px;border-radius:14px;display:flex;gap:12px;align-items:center;justify-content:center">${c.rtl ? 'معاينة خاصة — التصميم لم يُنشر بعد' : 'Private preview — changes have not been published'}<button class="pill" @click=${() => { this.draft = this.previewConfig; this.previewConfig = undefined; }}>${c.rtl ? 'رجوع للتعديل' : 'Back to editing'}</button><button class="pill" @click=${() => { this.previewConfig = undefined; this.sheet = undefined; }}>${c.rtl ? 'إغلاق المعاينة' : 'Close preview'}</button></div>` : nothing}
-      ${this.actionState ? html`<div class="action-status" role="status" style="position:fixed;bottom:78px;inset-inline:20px;z-index:100;display:flex;gap:12px;justify-content:center;align-items:center;background:var(--sn-panel,#fff);color:var(--sn-text);padding:12px;border-radius:14px;box-shadow:0 4px 25px #0002">${this.actionState}<button class="pill" aria-label=${c.rtl?'إغلاق حالة التنفيذ':'Dismiss action status'} @click=${()=>{this.actionState='';this.failedAction=undefined;}}>×</button>${this.failedAction ? html`<button class="pill" @click=${() => { void this.failedAction?.().catch(() => {}); }}>${c.rtl ? 'إعادة المحاولة' : 'Retry'}</button>` : nothing}</div>` : nothing}
+      ${this.actionState ? html`<div class="action-status" role="status"><span>${this.actionState}</span>${this.failedAction ? html`<button @click=${() => { void this.failedAction?.().catch(() => {}); }}>${c.rtl ? 'جرّب كمان' : 'Retry'}</button>` : nothing}<button class="x" aria-label=${c.rtl?'إغلاق':'Dismiss'} @click=${()=>{clearTimeout(this.actionTimer);this.actionState='';this.failedAction=undefined;}}>×</button></div>` : nothing}
       <sn-sheet .spec=${this.sheet} .ctx=${c} ?phone=${this.phone} @close=${() => (this.sheet = this.sheet?.back)}></sn-sheet>
       ${this.toastMsg ? html`<div class="toast glass">${this.toastMsg}</div>` : nothing}
       ${this.saver ? html`<sn-screensaver .ctx=${c} @wake=${() => this.wake()}></sn-screensaver>` : nothing}
@@ -1743,19 +1749,57 @@ export class SmartNestProPanel extends LitElement {
         color: var(--sn-accent);
       }
 
-      .toast {
+      .toast,
+      .action-status {
         position: fixed;
         left: 50%;
         bottom: 28px;
         transform: translateX(-50%);
-        z-index: 60;
-        padding: 12px 22px;
+        z-index: 100;
+        max-width: min(420px, calc(100vw - 32px));
+        padding: 7px 14px;
         border-radius: 999px;
-        background: var(--sn-glass-strong);
-        font-size: 14px;
+        background: rgba(22, 20, 30, 0.88);
+        color: #fff;
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+        font-size: 13px;
+        line-height: 1.35;
+        text-align: center;
         animation: toast 0.25s ease;
       }
-      :host([phone]) .toast {
+      .action-status {
+        /* Above the floor plan's buttons, so it never covers them. */
+        bottom: 78px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding-block: 5px;
+        padding-inline: 14px 6px;
+      }
+      .action-status span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .action-status button {
+        flex: none;
+        border: 0;
+        border-radius: 999px;
+        padding: 4px 10px;
+        background: rgba(255, 255, 255, 0.16);
+        color: #fff;
+        font: inherit;
+        cursor: pointer;
+      }
+      .action-status button.x {
+        padding: 4px 8px;
+        background: transparent;
+        opacity: 0.7;
+      }
+      :host([phone]) .toast,
+      :host([phone]) .action-status {
         bottom: calc(96px + env(safe-area-inset-bottom));
       }
       @keyframes toast {
