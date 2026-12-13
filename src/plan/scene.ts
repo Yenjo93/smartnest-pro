@@ -177,7 +177,7 @@ export class PlanScene {
       pm.dispose();
     }
     this.scene.environment = want ? this.envMap! : null;
-    this.scene.environmentIntensity = this.dark ? 0.12 : 1;
+    this.scene.environmentIntensity = this.dark ? 0.24 : 1;
     this.renderer.toneMapping = want ? THREE.NeutralToneMapping : THREE.NoToneMapping;
     this.renderer.toneMappingExposure = 1;
     this.sunKey = "";
@@ -192,11 +192,12 @@ export class PlanScene {
 
   /** The environment light already brightens everything in the realistic look, so the plain lights step back. */
   private get ambientScale() {
-    return (this.realistic ? 0.45 : 1) * (this.dark ? 0.16 : 1);
+    // Light-quality screens have no room lamps and no environment light, so the dark look must leave them more.
+    return (this.realistic ? 0.45 : 1) * (this.dark ? (this.lightQuality ? 3.4 : 0.35) : 1);
   }
 
   private get sunScale() {
-    return (this.realistic ? 1.6 : 1) * (this.dark ? 0.08 : 1);
+    return (this.realistic ? 1.6 : 1) * (this.dark ? (this.lightQuality ? 2.4 : 0.2) : 1);
   }
 
   /** The dark look: the house goes dim and a room is lit only while its lights are on. */
@@ -207,7 +208,7 @@ export class PlanScene {
   setDark(on: boolean): boolean {
     if (on === this.dark) return false;
     this.dark = on;
-    this.scene.environmentIntensity = on ? 0.12 : 1;
+    this.scene.environmentIntensity = on ? 0.24 : 1;
     this.sunKey = "";
     this.setPalette(this.palette);
     this.followSun(this.lastSun);
@@ -220,6 +221,10 @@ export class PlanScene {
     if (this.lightQuality === light) return;
     this.lightQuality = light;
     if (light && this.realistic) this.setRealistic(false);
+    if (this.dark) {
+      this.setPalette(this.palette);
+      this.followSun(this.lastSun);
+    }
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, light ? 1 : 2));
     this.renderer.shadowMap.enabled = this.shadows && !light;
     this.sun.castShadow = this.shadows && !light;
@@ -483,6 +488,8 @@ export class PlanScene {
 
     const side = new THREE.MeshStandardMaterial({ color: c.wallSide, roughness: 0.85 });
     const top = new THREE.MeshStandardMaterial({ color: c.wallTop, roughness: 0.7 });
+    // Without room lamps the walls need lifting too, or the house has no outline at night.
+    if (this.dark && this.lightQuality) for (const m of [side, top]) m.color.multiplyScalar(1.6);
     // BoxGeometry faces: +x, -x, +y (top), -y, +z, -z
     const mats = [side, side, top, side, side, side];
     for (const s of walls(floor)) {
@@ -578,7 +585,7 @@ export class PlanScene {
       // Dark look: unlit rooms sink into shadow; lit ones keep their colour, warmed by the light, by its brightness.
       if (this.dark) {
         if (live.light && lightCol) col.lerp(lightCol, 0.12).multiplyScalar(0.55 + 0.45 * live.light.level);
-        else col.multiplyScalar(0.26);
+        else col.multiplyScalar(this.lightQuality ? 1.8 : 0.5);
       }
       m.floor.material.color.copy(col);
       if (m.lamp) {
