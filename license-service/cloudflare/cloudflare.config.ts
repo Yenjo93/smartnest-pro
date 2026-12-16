@@ -6,7 +6,7 @@ export default defineConfig({
     entrypoint: "./worker.mjs",
     compatibilityDate: "2026-10-31",
     workersDev: false,
-    domains: [{ hostname: "licenses.smartnest.pro", production: true, previews: false }, { hostname: "smartnest.pro", production: true, previews: false }],
+    domains: [{ hostname: "licenses.smartnest.pro", production: true, previews: false }],
     env: {
       ASSETS: bindings.assets(),
       PUBLIC_REQUEST_LIMITER: bindings.rateLimit({ namespace: "1002", simple: { limit: 5, period: 60 } }),
