@@ -3,7 +3,7 @@
 import * as I from "@mdi/js";
 import type { Lang } from "../types";
 
-export type Category = "smart" | "living" | "bedroom" | "kitchen" | "bath" | "office" | "outdoor" | "structure";
+export type Category = "smart" | "living" | "bedroom" | "kitchen" | "bath" | "office" | "gaming" | "outdoor" | "structure";
 
 export interface CatalogItem {
   type: string;
@@ -300,6 +300,22 @@ export const CATALOG: CatalogItem[] = [
   it("rocking_horse", "bedroom", "Rocking horse", "حصان هزاز", I.mdiHorseVariant, 0.9, 0.35),
   it("nursing_chair", "bedroom", "Nursing chair", "كرسي رضاعة", I.mdiSeatReclineNormal, 0.75, 0.75),
   it("pouf", "bedroom", "Pouf", "بوف", I.mdiCircleOutline, 0.6, 0.6),
+  // ---------- 0.28: a gaming room at its real sizes ----------
+  it("tv_77", "gaming", "TV 77\"", "تلفزيون 77 إنش", I.mdiTelevision, 1.72, 0.1, { domains: [...MEDIA, ...SW] }),
+  it("tv_backlight", "gaming", "Light behind a 77\" TV", "ضو ورا تلفزيون 77", I.mdiTelevisionAmbientLight, 1.72, 0.04, { domains: L }),
+  it("tv_bench", "gaming", "TV bench", "طاولة تلفزيون", I.mdiDresserOutline, 1.7, 0.4),
+  it("triangle_panels", "gaming", "Triangle light panels", "مثلثات إضاءة", I.mdiTriangleOutline, 1.15, 0.04, { domains: L }),
+  it("hexagon_panels", "gaming", "Hexagon light panels", "سداسيات إضاءة", I.mdiHexagonMultipleOutline, 0.95, 0.04, { domains: L }),
+  it("controller_wall", "gaming", "Controller wall on wood", "حيط كنترولرات عالخشب", I.mdiControllerClassicOutline, 1.05, 0.1, { domains: L }),
+  it("figure_shelf", "gaming", "Figure shelf with light", "رف مجسّمات مضوّي", I.mdiHumanMale, 1.9, 0.26, { domains: L }),
+  it("figure_corner", "gaming", "Corner figure shelves", "رفوف مجسّمات بالزاوية", I.mdiHumanMale, 0.64, 0.64, { domains: L }),
+  it("figure_cabinet", "gaming", "Figure cabinet", "فترينة مجسّمات", I.mdiWardrobeOutline, 0.43, 0.37, { domains: L }),
+  it("gaming_desk_l", "gaming", "Gaming desk for two (L)", "مكتب ألعاب لشخصين (L)", I.mdiDesk, 2.46, 3.1, { domains: L }),
+  it("gaming_chair", "gaming", "Gaming chair", "كرسي ألعاب", I.mdiSeatReclineNormal, 0.68, 0.68),
+  it("sofa_lounge", "gaming", "Lounge sofa (L)", "كنبة استرخاء (L)", I.mdiSofaOutline, 2.3, 1.6),
+  it("sliding_glass", "gaming", "Sliding glass entrance", "مدخل زجاج سحّاب", I.mdiDoorSliding, 3.64, 0.12, { domains: ["binary_sensor", "cover"] }),
+  it("ceiling_line_l", "gaming", "Ceiling light line (L)", "خط ضو بالسقف (L)", I.mdiLedStripVariant, 4.0, 2.0, { domains: L, mount: "ceiling" }),
+  it("assistant_screen", "gaming", "Voice assistant screen", "شاشة مساعد صوتي", I.mdiHeartPulse, 0.13, 0.1, { domains: [...MEDIA, "assist_satellite"], z: 0.5 }),
 ];
 
 export const CATEGORIES: { key: Category; name: { en: string; ar: string } }[] = [
@@ -309,6 +325,7 @@ export const CATEGORIES: { key: Category; name: { en: string; ar: string } }[] =
   { key: "kitchen", name: { en: "Kitchen", ar: "مطبخ" } },
   { key: "bath", name: { en: "Bath", ar: "حمام" } },
   { key: "office", name: { en: "Office", ar: "مكتب" } },
+  { key: "gaming", name: { en: "Gaming", ar: "ألعاب" } },
   { key: "outdoor", name: { en: "Outdoor", ar: "برّا" } },
   { key: "structure", name: { en: "Structure", ar: "بناء" } },
 ];

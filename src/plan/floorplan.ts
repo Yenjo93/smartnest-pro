@@ -140,7 +140,8 @@ export class SnFloorplan extends LitElement {
   @state() private viewMenu = false;
   @state() private flat: boolean | undefined = readPref("sn-plan-flat") === null ? undefined : readPref("sn-plan-flat") === "1";
   private lastHass?: unknown;
-  @state() private hideFrontWalls = readPref("sn-plan-hide-front-walls") === "1";
+  /** This screen's own choice; undefined follows the layout's open view. */
+  @state() private hideFrontWalls?: boolean = readPref("sn-plan-hide-front-walls") === null ? undefined : readPref("sn-plan-hide-front-walls") === "1";
   @state() private heatmap = readPref("sn-plan-heatmap") === "1";
   @state() private statusMarks = readPref("sn-plan-status-marks") !== "0";
   @state() private powerLabels = readPref("sn-plan-power-labels") === "1";
@@ -320,7 +321,9 @@ export class SnFloorplan extends LitElement {
       this.lastHass = undefined;
       scene.build(floor);
     }
-    scene.setFrontWallsHidden(this.hideFrontWalls);
+    const open = !!this.ctx.config.settings.plan_open && !this.pick;
+    scene.setTopInset(open && !this.isFlat ? 76 : 0);
+    scene.setFrontWallsHidden(this.hideFrontWalls ?? open);
     scene.setHeatmap(this.heatmap && !this.pick);
     const lives = this.lives(floor);
     const alerts = this.pick ? [] : cameraAlerts(this.ctx.hass, floor, this.ctx.config);
@@ -1155,7 +1158,7 @@ export class SnFloorplan extends LitElement {
                     <span class="angle" style="--a:${VIEW_ANGLES[k]}deg"></span>${t(`view_${k}` as const)}
                   </button>`,
                 )}
-                ${!this.pick?html`<button @click=${()=>this.saveCamera()}>${this.text("حفظ زاوية هذا المكان", "Save camera for this location")}</button><button @click=${()=>this.restoreCamera()}>${this.text("استرجاع الزاوية", "Restore saved camera")}</button><button aria-pressed=${this.hideFrontWalls} @click=${()=>{this.hideFrontWalls=!this.hideFrontWalls;writePref('sn-plan-hide-front-walls',this.hideFrontWalls?'1':'0');}}>${this.text("إخفاء الجدران الأمامية", "Hide front walls")} ${this.hideFrontWalls?'✓':''}</button><button aria-pressed=${this.heatmap} @click=${()=>{this.heatmap=!this.heatmap;writePref('sn-plan-heatmap',this.heatmap?'1':'0');}}>${this.text("ألوان حرارة الغرف", "Room temperature colors")} ${this.heatmap?'✓':''}</button><button aria-pressed=${this.statusMarks} @click=${()=>{this.statusMarks=!this.statusMarks;writePref('sn-plan-status-marks',this.statusMarks?'1':'0');}}>${this.text("الاتصال والبطاريات", "Connectivity and batteries")} ${this.statusMarks?'✓':''}</button><button aria-pressed=${this.powerLabels} @click=${()=>{this.powerLabels=!this.powerLabels;writePref('sn-plan-power-labels',this.powerLabels?'1':'0');}}>${this.text("قدرة الأجهزة", "Device power")} ${this.powerLabels?'✓':''}</button>`:nothing}
+                ${!this.pick?html`<button @click=${()=>this.saveCamera()}>${this.text("حفظ زاوية هذا المكان", "Save camera for this location")}</button><button @click=${()=>this.restoreCamera()}>${this.text("استرجاع الزاوية", "Restore saved camera")}</button><button aria-pressed=${this.hideFrontWalls} @click=${()=>{this.hideFrontWalls=!(this.hideFrontWalls??this.ctx.config.settings.plan_open);writePref('sn-plan-hide-front-walls',this.hideFrontWalls?'1':'0');}}>${this.text("إخفاء الجدران الأمامية", "Hide front walls")} ${this.hideFrontWalls??this.ctx.config.settings.plan_open?'✓':''}</button><button aria-pressed=${this.heatmap} @click=${()=>{this.heatmap=!this.heatmap;writePref('sn-plan-heatmap',this.heatmap?'1':'0');}}>${this.text("ألوان حرارة الغرف", "Room temperature colors")} ${this.heatmap?'✓':''}</button><button aria-pressed=${this.statusMarks} @click=${()=>{this.statusMarks=!this.statusMarks;writePref('sn-plan-status-marks',this.statusMarks?'1':'0');}}>${this.text("الاتصال والبطاريات", "Connectivity and batteries")} ${this.statusMarks?'✓':''}</button><button aria-pressed=${this.powerLabels} @click=${()=>{this.powerLabels=!this.powerLabels;writePref('sn-plan-power-labels',this.powerLabels?'1':'0');}}>${this.text("قدرة الأجهزة", "Device power")} ${this.powerLabels?'✓':''}</button>`:nothing}
               </div>`
             : nothing}
         </div>

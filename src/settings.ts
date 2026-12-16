@@ -171,6 +171,8 @@ export function generalSettings(ctx: Ctx) {
         </details>
         <details class="sec">
           <summary>${c.t("floor_plan")}</summary>
+          <label class="field"><span>${c.t("plan_open")}</span><input type="checkbox" .checked=${!!c.config.settings.plan_open}
+            @change=${(e: Event) => { const on = (e.target as HTMLInputElement).checked; c.update((d) => (d.settings.plan_open = on || undefined)); }} /></label>
           ${multiField(c, c.t("hidden_devices"), c.config.plan.hidden, [], (v) => c.update((d) => (d.plan.hidden = v)))}
         </details>
         <details class="sec">

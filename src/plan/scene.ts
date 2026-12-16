@@ -320,11 +320,25 @@ export class PlanScene {
   private updateFrustum() {
     const aspect = this.size.w / this.size.h;
     const half = this.span / 2;
-    this.camera.left = -half * aspect;
-    this.camera.right = half * aspect;
-    this.camera.top = half;
+    // With something over the top of the plan, the model sits in what's left below it.
+    const full = this.span / (1 - this.inset);
+    this.camera.left = (-full / 2) * aspect;
+    this.camera.right = (full / 2) * aspect;
+    this.camera.top = full - half;
     this.camera.bottom = -half;
     this.camera.updateProjectionMatrix();
+  }
+
+  private topInset = 0;
+  /** The share of the view's height that's covered at the top; small views keep all of theirs. */
+  private get inset() {
+    return this.size.w > 600 && this.size.h > 420 ? Math.min(0.25, this.topInset / this.size.h) : 0;
+  }
+  setTopInset(px: number) {
+    if (this.topInset === px) return;
+    this.topInset = px;
+    this.updateFrustum();
+    this.render();
   }
 
   private placeCamera() {
@@ -552,7 +566,7 @@ export class PlanScene {
     const w = Math.max(...corners.map((v) => v.x)) - Math.min(...corners.map((v) => v.x));
     const h = Math.max(...corners.map((v) => v.y)) - Math.min(...corners.map((v) => v.y));
     const aspect = this.size.w / this.size.h;
-    this.span = Math.max(h, w / aspect) * 1.04 || 10;
+    this.span = Math.max(h, (w / aspect) * (1 - this.inset)) * 1.04 || 10;
     this.camera.zoom = 1;
     this.updateFrustum();
   }

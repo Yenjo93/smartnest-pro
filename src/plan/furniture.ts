@@ -11,6 +11,7 @@ import type { HassEntity, Palette } from "../types";
 import { isOn } from "../ha";
 import { buildExtra } from "./furniture-extra";
 import { buildMore } from "./furniture-more";
+import { buildGaming } from "./furniture-gaming";
 
 export interface Mats {
   fabric: THREE.MeshStandardMaterial;
@@ -1665,7 +1666,7 @@ export function buildPiece(type: string, m: Mats, env: BuildEnv): Piece {
       add(g, rb(0.08, 0.04, 0.2, 0.02), m.black, 0, 0.8, -0.15);
       return still(g);
     default: {
-      const extra = buildExtra(type, m, env) ?? buildMore(type, m) ?? buildSmart(type, m);
+      const extra = buildExtra(type, m, env) ?? buildMore(type, m) ?? buildSmart(type, m) ?? buildGaming(type, m, env.wallH);
       if (extra) return extra;
       add(g, rb(0.5, 0.4, 0.5, 0.05), m.fabric2, 0, 0.2, 0);
       return still(g);

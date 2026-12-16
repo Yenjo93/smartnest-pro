@@ -124,6 +124,9 @@ export interface ProConfig {
     plan_style?: "classic" | "realistic";
     /** The dark look: the house dim, each room lit only by its own lights. */
     plan_dark?: "off" | "night" | "always";
+    /** The open view: the walls nearest the camera are left out and the plan stays clear of the scene bar, like a
+     * model with its front taken off. Whoever switches the front walls on a screen keeps their own choice there. */
+    plan_open?: boolean;
     font_scale?: number;
     high_contrast?: boolean;
     /** Kiosk mode PIN: needed to edit or leave kiosk mode on a device that has it on. */
