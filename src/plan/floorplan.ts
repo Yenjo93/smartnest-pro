@@ -1157,6 +1157,29 @@ export class SnFloorplan extends LitElement {
                   </button>`
                 : nothing}`;
             })}
+            ${this.bakedActive
+              ? (floor.model?.channels ?? [])
+                  .filter((c) => c.pos && hass.states[c.entity] && !linked.has(c.entity) && !devices.some((d) => d.id === c.entity))
+                  .map((c) => {
+                    // A light of the lifelike model with no piece or mark of its own (an LED strip): a small mark
+                    // where it shines. A tap switches it, a hold opens its controls.
+                    const p = scene.project(c.pos![0], c.pos![1], c.pos![2]);
+                    const s = hass.states[c.entity];
+                    const on = isOn(s);
+                    const rgb = s?.attributes.rgb_color as number[] | undefined;
+                    return html`<button
+                      class="dev lamp ${on ? "on" : ""} ${ringDev === c.entity ? "ringed" : ""}"
+                      style="left:${p.left}px; top:${p.top}px; ${on && rgb ? `--glow: rgb(${rgb.join(",")})` : ""}"
+                      aria-label=${nameOf(hass, c.entity)}
+                      title=${nameOf(hass, c.entity)}
+                      @pointerdown=${(e: PointerEvent) => onHold(e, () => { this.ringAt = { x: c.pos![0], y: c.pos![1] }; void this.openRing(c.entity); })}
+                      @click=${() => void toggle(hass, c.entity)}
+                      @contextmenu=${noMenu}
+                    >
+                      ${icon(entityIcon(c.entity, s), 13)}
+                    </button>`;
+                  })
+              : nothing}
             ${(this.pick?[]:[...positions]).map(([id,position])=>{
               const telemetry=this.telemetry(id),p=scene.project(position.x,position.y,.42),remaining=this.remaining(id);
               const lowBattery=this.statusMarks&&telemetry.battery!==undefined&&telemetry.battery<=20;
@@ -1497,6 +1520,11 @@ export class SnFloorplan extends LitElement {
         cursor: pointer;
         touch-action: none;
         transition: transform 0.2s ease, background 0.25s ease, box-shadow 0.25s ease;
+      }
+      .dev.lamp {
+        width: 26px;
+        height: 26px;
+        border-width: 1px;
       }
       .dev:active {
         transform: translate(-50%, -50%) scale(0.9);

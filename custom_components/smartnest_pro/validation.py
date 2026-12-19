@@ -321,6 +321,14 @@ def validate_config(config: Any) -> None:
             for key in ("windows", "uppers"):
                 if not isinstance(model.get(key, []), list) or len(model.get(key, [])) > 64:
                     fail(f"Invalid floor model {key}")
+            if model.get("day") is not None:
+                day = model["day"]
+                if not isinstance(day, dict) or not isinstance(day.get("packs"), list) or len(day["packs"]) > 8:
+                    fail("Invalid floor model daylight")
+                for item in day["packs"]:
+                    text(item, "floor model daylight picture")
+                if day.get("gain") is not None:
+                    number(day["gain"], "floor model daylight gain", positive=True)
             if "enabled" in model and model["enabled"] is not None and type(model["enabled"]) is not bool:
                 fail("Invalid floor model enabled flag")
         if "photo" in floor and floor["photo"] is not None:

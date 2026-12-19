@@ -621,10 +621,10 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
                 'channels': [{'entity': 'light.kitchen', 'color': [1, 0.8, 0.5]}], 'windows': [], 'uppers': [], 'enabled': True}
         bad = ['x', {**good, 'glb': 5}, {**good, 'packs': 'one'}, {**good, 'range': 0}, {**good, 'exposure': -1},
                {**good, 'channels': [{'entity': 'light.a', 'color': [1, 1]}]},
-               {**good, 'channels': [{'entity': 'light.a', 'color': [1, 1, 1]}] * 5}, {**good, 'enabled': 'yes'}]
+               {**good, 'channels': [{'entity': 'light.a', 'color': [1, 1, 1]}] * 5}, {**good, 'enabled': 'yes'}, {**good, 'day': {'packs': 'x'}}, {**good, 'day': {'packs': ['/a.png'], 'gain': 0}}]
         for model in bad:
             with self.subTest(model=model), self.assertRaises(ValueError):
                 await self.runtime.async_save_config({'hero': {}, 'settings': {}, 'plan': {'floors': [{**base_floor, 'model': model}], 'devices': {}}})
-        await self.runtime.async_save_config({'hero': {}, 'settings': {}, 'plan': {'floors': [{**base_floor, 'model': good}], 'devices': {}}})
+        await self.runtime.async_save_config({'hero': {}, 'settings': {}, 'plan': {'floors': [{**base_floor, 'model': {**good, 'day': {'packs': ['/smartnest_pro_files/house/d0.png'], 'gain': 1.2}}}], 'devices': {}}})
 
 if __name__ == '__main__': unittest.main()

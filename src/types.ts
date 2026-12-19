@@ -373,11 +373,16 @@ export interface PlanModel {
   /** Camera exposure for the model; about 0.6. */
   exposure?: number;
   /** One per light, in the order of the pictures' channels. `color` is its tint when the light is plain white. */
-  channels: { entity: string; name?: string; color: [number, number, number]; gain?: number }[];
+  channels: { entity: string; name?: string; color: [number, number, number]; gain?: number; pos?: [number, number, number] }[];
   /** Windows with a shutter: on which wall line, from where to where, and which way is outside. */
   windows: { entity: string; axis: "h" | "v"; at: number; a: number; b: number; z0: number; z1: number; nx: number; ny: number; upper: string }[];
   /** Upper parts of the outer walls, by mesh name, with their outward direction: they fade when in the way. */
   uppers: { name: string; nx: number; ny: number }[];
+  /**
+   * Daylight, baked the same way: the first channel is the sky on the outside of the house, then one channel per
+   * window (in the order of `windows`) for the sky coming in through it. Four channels to a picture.
+   */
+  day?: { packs: string[]; gain?: number };
   /** Off without removing the files. Defaults to on. */
   enabled?: boolean;
 }

@@ -58,6 +58,14 @@ export class BakedHome {
   private shades: Shade[] = [];
   private uppers = new Map<string, Upper>();
   private dir = new THREE.Vector3();
+  /** Daylight: how much of it there is now (0 at night, 1 by day), its colour, and each day channel's strength. */
+  private dayNow = 0;
+  private dayWant = 0;
+  private dayTint = new THREE.Color(1, 1, 1);
+  private dayMix: number[] = [];
+  private night = { value: 1 };
+  /** A little even light inside by day, for the daylight that bounces around a real room. */
+  private dayFill = { value: 0 };
   private gone = false;
   ready = false;
 
@@ -83,23 +91,36 @@ export class BakedHome {
       return t;
     };
     const colour = tex(model.colour, true);
-    const uniforms = {
+    const dayPacks = model.day?.packs ?? [];
+    const dayN = dayPacks.length ? 1 + model.windows.length : 0;
+    this.dayMix = new Array(dayN).fill(0);
+    const uniforms: Record<string, { value: unknown }> = {
       baseMap: { value: tex(model.base, false) },
       packs: { value: model.packs.map((p) => tex(p, false)) },
       range_: { value: model.range },
       mix_: { value: this.mix },
+      night_: this.night,
     };
+    if (dayN) {
+      uniforms.dayPacks = { value: dayPacks.map((p) => tex(p, false)) };
+      uniforms.day_ = { value: this.dayMix };
+      uniforms.dayTint = { value: this.dayTint };
+      uniforms.dayFill = this.dayFill;
+    }
     let sum = "";
     for (let i = 0; i < n; i++) sum += `{ float v = texture2D(packs[${Math.floor(i / 4)}], vMapUv).${"rgba"[i % 4]}; lit += mix_[${i}] * (v * v * range_); }\n`;
+    for (let i = 0; i < dayN; i++) sum += `{ float v = texture2D(dayPacks[${Math.floor(i / 4)}], vMapUv).${"rgba"[i % 4]}; lit += dayTint * (day_[${i}] * v * v * range_); }\n`;
+    const dayDecl = dayN ? `uniform sampler2D dayPacks[${dayPacks.length}]; uniform float day_[${dayN}]; uniform vec3 dayTint; uniform float dayFill;` : "";
+    if (dayN) sum += "lit += dayTint * dayFill;\n";
     const material = () => {
       const m = new THREE.MeshBasicMaterial({ map: colour });
       m.onBeforeCompile = (sh) => {
         Object.assign(sh.uniforms, uniforms);
         sh.fragmentShader = sh.fragmentShader
-          .replace("#include <map_pars_fragment>", `#include <map_pars_fragment>\nuniform sampler2D baseMap; uniform sampler2D packs[${model.packs.length}]; uniform vec3 mix_[${n}]; uniform float range_;`)
-          .replace("#include <map_fragment>", `vec4 alb = texture2D(map, vMapUv); vec3 b = texture2D(baseMap, vMapUv).rgb; vec3 lit = b * b * range_;\n${sum} diffuseColor.rgb *= alb.rgb * lit;`);
+          .replace("#include <map_pars_fragment>", `#include <map_pars_fragment>\nuniform sampler2D baseMap; uniform sampler2D packs[${model.packs.length}]; uniform vec3 mix_[${n}]; uniform float range_; uniform float night_; ${dayDecl}`)
+          .replace("#include <map_fragment>", `vec4 alb = texture2D(map, vMapUv); vec3 b = texture2D(baseMap, vMapUv).rgb; vec3 lit = b * b * range_ * night_;\n${sum} diffuseColor.rgb *= alb.rgb * lit;`);
       };
-      m.customProgramCacheKey = () => `sn-baked-${n}-${model.packs.length}`;
+      m.customProgramCacheKey = () => `sn-baked-${n}-${model.packs.length}-${dayN}`;
       this.materials.push(m);
       return m;
     };
@@ -159,6 +180,14 @@ export class BakedHome {
         this.wantTint[i].setRGB(rgb[0] / hi, rgb[1] / hi, rgb[2] / hi, THREE.SRGBColorSpace);
       } else if (on) this.wantTint[i].setRGB(c.color[0], c.color[1], c.color[2]);
     });
+    // Daylight follows the sun: none below the horizon, full once it is well up, warm while it is low.
+    const sun = states["sun.sun"];
+    const el = Number(sun?.attributes.elevation);
+    if (Number.isFinite(el)) {
+      this.dayWant = THREE.MathUtils.clamp((el + 4) / 14, 0, 1);
+      const high = THREE.MathUtils.clamp(el / 16, 0, 1);
+      this.dayTint.setRGB(1, 0.62 + 0.35 * high, 0.38 + 0.56 * high);
+    } else this.dayWant = sun ? (sun.state === "above_horizon" ? 1 : 0) : 0;
     for (const s of this.shades) {
       const st = states[s.entity];
       const pos = st?.attributes.current_position;
@@ -188,6 +217,11 @@ export class BakedHome {
       this.mix[i].set(t.r, t.g, t.b).multiplyScalar(this.level[i]);
       glow += this.level[i];
     }
+    if (Math.abs(this.dayWant - this.dayNow) > 0.004) {
+      this.dayNow += (this.dayWant - this.dayNow) * EASE;
+      moving = true;
+    } else this.dayNow = this.dayWant;
+    this.night.value = 1 - 0.85 * this.dayNow;
     this.dir.subVectors(camera.position, target);
     const flat = Math.hypot(this.dir.x, this.dir.z) || 1;
     const elevation = Math.atan2(this.dir.y, flat);
@@ -212,7 +246,18 @@ export class BakedHome {
       s.mesh.scale.y = Math.max(0.001, h);
       s.mesh.position.y = s.top - h / 2;
       s.map.repeat.set(1, h / 0.045);
-      s.mesh.material.color.setScalar(0.2 + Math.min(0.5, glow * 0.03));
+      s.mesh.material.color.setScalar(0.2 + Math.min(0.5, glow * 0.03) + 0.5 * this.dayNow);
+    }
+    // The sky on the outside, then each window's share of it, less as its shutter comes down.
+    if (this.dayMix.length) {
+      const gain = (this.model.day?.gain ?? 1) * this.dayNow;
+      this.dayMix[0] = gain;
+      let open = 0;
+      this.shades.forEach((s, i) => {
+        this.dayMix[i + 1] = gain * (0.04 + 0.96 * s.open);
+        open += s.open;
+      });
+      this.dayFill.value = 0.16 * this.dayNow * (0.25 + 0.75 * (this.shades.length ? open / this.shades.length : 1));
     }
     return moving;
   }
