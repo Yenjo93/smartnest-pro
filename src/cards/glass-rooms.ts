@@ -138,7 +138,7 @@ export class SnGlassRooms extends LitElement {
           class="card ${lightsOn ? "lit" : ""} ${acKind}"
           style="--i:${idx}; --glow:${glowColor}"
         >
-          <div class="hero" @click=${() => this.ctx.selectRoom(area.area_id)}>
+          <div class="hero ${photo && crop ? "" : "plain"}" @click=${() => this.ctx.selectRoom(area.area_id)}>
             ${photo && crop
               ? html`<div class="photo-wrap">
                   ${dayUrl ? html`<img class="img" src=${dayUrl} alt="" draggable="false" style=${imgStyle} />` : nothing}
@@ -297,6 +297,10 @@ export class SnGlassRooms extends LitElement {
         overflow: hidden;
         cursor: pointer;
         background: radial-gradient(circle at 70% 25%, rgba(65, 92, 155, 0.32), rgba(10, 14, 24, 0.85));
+      }
+      /* A home with no room pictures: the card keeps its name and readings, without the empty picture space. */
+      .hero.plain {
+        height: 64px;
       }
       .photo-wrap {
         position: absolute;

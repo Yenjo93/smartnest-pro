@@ -12,7 +12,7 @@ Integration domain: `smartnest_pro`. SmartNest Pro requires an active customer l
 
 ## What's new in 0.29.0
 
-A fourth theme, **Liquid glass** (Settings → Theme). Clear glass over a sky that follows the hour and the weather, the time and the house at a glance under the greeting (lights on, temperature, open doors, power now), coloured scene buttons, a row of favourite devices under the plan (tap to switch, hold to open), what is playing now, a gentle line when lights are left on in an empty room, and a matching resting screen. The other themes are unchanged; light-quality screens get the look without blur or motion.
+A fourth theme, **Liquid glass** (Settings → Theme). Clear glass over a sky that follows the hour and the weather, the time and the house at a glance under the greeting (lights on, temperature, open doors, power now), coloured scene buttons, a row of favourite devices under the plan (tap to switch, hold to open), what is playing now, a gentle line when lights are left on in an empty room, a matching resting screen, and room cards on phones. A floor can also carry three real pictures of the house (day, night with the lights off, night with them on; Settings → Floor plan): the plan then shows the pictures, and each room lights up in them as its lights go on. The other themes are unchanged; light-quality screens get the look without blur or motion.
 
 ## What's new in 0.17.0
 
