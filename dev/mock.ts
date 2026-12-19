@@ -297,6 +297,13 @@ const demoSchedules: { id: string; entity_id: string; at: string; timestamp: num
 const demoRobotRuns: Record<string, { segments: number[] | null; at: number }> = {};
 let demoPreferences: Record<string, unknown> = {};
 let saved: unknown = params.has("empty") ? null : demoConfig;
+if (params.has("local")) {
+  saved = await (await fetch("/dev/local-layout.json")).json();
+  // A private file beside it (not in git) can add that home's own areas and devices for the preview.
+  const homeFile = "/dev/local-home.ts";
+  const home = await import(/* @vite-ignore */ homeFile).catch(() => null);
+  home?.default?.({ add, ac, areasList, params });
+}
 const configSubs = new Set<(m: any) => void>();
 let notify: () => void = () => {};
 let mockOnline=true;
