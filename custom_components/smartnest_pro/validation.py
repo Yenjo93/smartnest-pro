@@ -292,6 +292,37 @@ def validate_config(config: Any) -> None:
             text(underlay.get("url"), "plan image URL")
             for key in ("x", "y", "width", "opacity"):
                 number(underlay.get(key), f"plan image {key}", positive=key == "width")
+        if "model" in floor and floor["model"] is not None:
+            model = floor["model"]
+            if not isinstance(model, dict):
+                fail("Invalid floor model")
+            for key in ("glb", "colour", "base"):
+                text(model.get(key), f"floor model {key}")
+            packs = model.get("packs")
+            if not isinstance(packs, list) or len(packs) > 8:
+                fail("Invalid floor model light pictures")
+            for item in packs:
+                text(item, "floor model light picture")
+            number(model.get("range"), "floor model range", positive=True)
+            if model.get("exposure") is not None:
+                number(model["exposure"], "floor model exposure", positive=True)
+            channels = model.get("channels")
+            if not isinstance(channels, list) or len(channels) > len(packs) * 4:
+                fail("Invalid floor model lights")
+            for channel in channels:
+                if not isinstance(channel, dict):
+                    fail("Invalid floor model light")
+                text(channel.get("entity"), "floor model light entity")
+                color = channel.get("color")
+                if not isinstance(color, list) or len(color) != 3:
+                    fail("Invalid floor model light colour")
+                for part in color:
+                    number(part, "floor model light colour")
+            for key in ("windows", "uppers"):
+                if not isinstance(model.get(key, []), list) or len(model.get(key, [])) > 64:
+                    fail(f"Invalid floor model {key}")
+            if "enabled" in model and model["enabled"] is not None and type(model["enabled"]) is not bool:
+                fail("Invalid floor model enabled flag")
         if "photo" in floor and floor["photo"] is not None:
             photo = floor["photo"]
             if not isinstance(photo, dict):

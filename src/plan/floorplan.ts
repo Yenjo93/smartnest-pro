@@ -248,8 +248,17 @@ export class SnFloorplan extends LitElement {
   }
 
   /** True while the photorealistic architectural layer is actively shown instead of the WebGL clay/3D render. */
+  /** The floor's prepared 3D model is shown: it has one, the screen can carry it, and nothing is being edited. */
+  @state() private bakedMode?: boolean = readPref("sn-plan-baked") === null ? undefined : readPref("sn-plan-baked") === "1";
+  private get bakedActive(): boolean {
+    const m = this.floor?.model;
+    if (!m?.glb || m.enabled === false || this.bakedMode === false) return false;
+    return !lightweight(this.ctx.config) && !this.ctx.editing && !this.arranging && !this.pick;
+  }
+
   private get photoActive(): boolean {
     const fl = this.floor;
+    if (this.bakedActive) return false;
     if (!fl || !hasPhoto(fl) || this.photoMode === false) return false;
     if (this.ctx.editing || this.arranging || this.pick || this.isFlat || this.heatmap) return false;
     if (!this.scene) return false;
@@ -358,6 +367,7 @@ export class SnFloorplan extends LitElement {
     scene.setTopInset(open && !this.isFlat ? 76 : 0);
     scene.setFrontWallsHidden(this.hideFrontWalls ?? open);
     scene.setHeatmap(this.heatmap && !this.pick);
+    scene.setBaked(this.bakedActive ? floor.model : undefined);
     scene.setPhotoOnly(this.photoActive);
     const lives = this.lives(floor);
     const alerts = this.pick ? [] : cameraAlerts(this.ctx.hass, floor, this.ctx.config);
@@ -1175,7 +1185,12 @@ export class SnFloorplan extends LitElement {
             : nothing}`
         : nothing}
       <div class="ui tools">
-        ${hasPhoto(floor) && !this.pick && !editing
+        ${floor.model?.glb && floor.model.enabled !== false && !this.pick && !editing && !lightweight(config)
+          ? html`<button class="tool wide ${this.bakedActive ? "on" : ""}" aria-pressed=${this.bakedActive} title=${this.text("المجسّم الواقعي أو المخطط البسيط", "Lifelike model or simple plan")} @click=${() => { this.bakedMode = !this.bakedActive; writePref("sn-plan-baked", this.bakedMode ? "1" : "0"); }}>
+              ${icon(mdiImageOutline, 17)}${this.bakedActive ? this.text("واقعي", "Lifelike") : this.text("بسيط", "Simple")}
+            </button>`
+          : nothing}
+        ${hasPhoto(floor) && !this.bakedActive && !this.pick && !editing
           ? html`<button class="tool wide ${photoOn ? "on" : ""}" aria-pressed=${photoOn} title=${this.text("تبديل العرض الواقعي / ثلاثي الأبعاد", "Toggle photorealistic / 3D view")} @click=${() => this.togglePhotoMode()}>
               ${icon(mdiImageOutline, 17)}${photoOn ? this.text("واقعي", "Photo") : "3D"}
             </button>`

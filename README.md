@@ -10,6 +10,10 @@ A Home Assistant dashboard panel: a live 3D floor plan of your home, energy, cli
 
 Integration domain: `smartnest_pro`. SmartNest Pro requires an active customer license.
 
+## What's new in 0.30.0
+
+A floor can carry a **prepared 3D model with baked light** (`plan.floors[].model`): a model of the home built and lit ahead of time, shown in place of the drawn plan on capable screens. Every light of the home has its own baked picture, so lamps switch, dim and change colour live with soft shadows and bounced light; shutters follow their covers; an outer wall standing in the way steps aside. Rooms, labels, device marks and taps work as before. Light-quality screens keep the drawn plan. The model is made outside SmartNest and there is no screen for uploading one yet. In the liquid glass theme the plan's buttons now stand in a column at the side.
+
 ## What's new in 0.29.0
 
 A fourth theme, **Liquid glass** (Settings → Theme). Clear glass over a sky that follows the hour and the weather, the time and the house at a glance under the greeting (lights on, temperature, open doors, power now), coloured scene buttons, a row of favourite devices under the plan (tap to switch, hold to open), what is playing now, a gentle line when lights are left on in an empty room, a matching resting screen, and room cards on phones. A floor can also carry three real pictures of the house (day, night with the lights off, night with them on; Settings → Floor plan): the plan then shows the pictures, and each room lights up in them as its lights go on. The other themes are unchanged; light-quality screens get the look without blur or motion.

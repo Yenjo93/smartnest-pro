@@ -359,6 +359,29 @@ export interface PlanPhoto {
   enabled?: boolean;
 }
 
+/**
+ * A home modelled and lit ahead of time: the model, its colour atlas, the always-there light, and one light picture
+ * per channel (four channels to an RGBA image). Made outside SmartNest; see `src/plan/baked-home.ts`.
+ */
+export interface PlanModel {
+  glb: string;
+  colour: string;
+  base: string;
+  packs: string[];
+  /** Light values are stored as sqrt(value / range). */
+  range: number;
+  /** Camera exposure for the model; about 0.6. */
+  exposure?: number;
+  /** One per light, in the order of the pictures' channels. `color` is its tint when the light is plain white. */
+  channels: { entity: string; name?: string; color: [number, number, number]; gain?: number }[];
+  /** Windows with a shutter: on which wall line, from where to where, and which way is outside. */
+  windows: { entity: string; axis: "h" | "v"; at: number; a: number; b: number; z0: number; z1: number; nx: number; ny: number; upper: string }[];
+  /** Upper parts of the outer walls, by mesh name, with their outward direction: they fade when in the way. */
+  uppers: { name: string; nx: number; ny: number }[];
+  /** Off without removing the files. Defaults to on. */
+  enabled?: boolean;
+}
+
 export interface PlanFloor {
   id: string;
   name: string;
@@ -373,6 +396,8 @@ export interface PlanFloor {
   underlay?: { url: string; x: number; y: number; width: number; opacity: number };
   /** Photorealistic day/night renders layered directly over the floor plan with live lighting and animations. */
   photo?: PlanPhoto;
+  /** A prepared 3D model of this floor with baked light, shown in place of the drawn plan on capable screens. */
+  model?: PlanModel;
 }
 
 export interface Plan {

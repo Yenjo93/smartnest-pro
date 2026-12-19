@@ -25,6 +25,9 @@ def _detect(head: bytes) -> str | None:
             return ext
     if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
         return ".webp"
+    # A binary glTF model (a floor's prepared 3D home). Geometry only; it cannot carry script.
+    if head[:4] == b"glTF":
+        return ".glb"
     return None
 
 

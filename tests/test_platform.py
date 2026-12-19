@@ -614,4 +614,17 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
         valid_photo = {'day': '/smartnest_pro_files/house/day.webp', 'night_off': '/smartnest_pro_files/house/off.webp', 'night_on': '/smartnest_pro_files/house/on.webp', 'aspect': 1.6, 'u0': 0.4726, 'v0': 0.53469, 'scaleV': 0.064586, 'enabled': True}
         await self.runtime.async_save_config({'hero': {}, 'settings': {}, 'plan': {'floors': [{**base_floor, 'photo': valid_photo}], 'devices': {}}})
 
+    async def test_floor_model_validation(self):
+        base_floor = {'id': 'f1', 'name': 'Home', 'rooms': [], 'doors': []}
+        good = {'glb': '/smartnest_pro_files/house/a.glb', 'colour': '/smartnest_pro_files/house/c.webp', 'base': '/smartnest_pro_files/house/b.png',
+                'packs': ['/smartnest_pro_files/house/l0.png'], 'range': 8, 'exposure': 0.7,
+                'channels': [{'entity': 'light.kitchen', 'color': [1, 0.8, 0.5]}], 'windows': [], 'uppers': [], 'enabled': True}
+        bad = ['x', {**good, 'glb': 5}, {**good, 'packs': 'one'}, {**good, 'range': 0}, {**good, 'exposure': -1},
+               {**good, 'channels': [{'entity': 'light.a', 'color': [1, 1]}]},
+               {**good, 'channels': [{'entity': 'light.a', 'color': [1, 1, 1]}] * 5}, {**good, 'enabled': 'yes'}]
+        for model in bad:
+            with self.subTest(model=model), self.assertRaises(ValueError):
+                await self.runtime.async_save_config({'hero': {}, 'settings': {}, 'plan': {'floors': [{**base_floor, 'model': model}], 'devices': {}}})
+        await self.runtime.async_save_config({'hero': {}, 'settings': {}, 'plan': {'floors': [{**base_floor, 'model': good}], 'devices': {}}})
+
 if __name__ == '__main__': unittest.main()

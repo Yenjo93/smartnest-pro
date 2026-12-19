@@ -1,7 +1,8 @@
 // The 3D floor plan: three.js scene, fixed isometric camera, pan and zoom, and the live room effects.
 // Renders only when something changed, so a wall tablet isn't spinning its GPU for a still picture.
 import * as THREE from "three";
-import type { Hass, HassEntity, Palette, PlanFloor, PlanRoom } from "../types";
+import type { Hass, HassEntity, Palette, PlanFloor, PlanModel, PlanRoom } from "../types";
+import { BakedHome } from "./baked-home";
 import { buildPiece, makeMats, setDaylight, type Mats, type Piece } from "./furniture";
 import { WALL_H, WALL_T, bounds, doorPos, gapTouchesRoom, innerPoint, inside, roomPts, walls } from "./geometry";
 import { TvFeed } from "./tv-feed";
@@ -253,7 +254,7 @@ export class PlanScene {
       this.azimuth = progress === 1 ? toAzimuth : fromAzimuth + azimuthDelta * eased;
       if (progress === 1 && !flat) this.viewBeforeFlat = undefined;
       this.placeCamera();
-      this.renderer.render(this.scene, this.camera);
+      this.draw();
       this.onRender?.();
     };
     if (!animate || this.lightQuality || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
@@ -319,8 +320,8 @@ export class PlanScene {
   }
 
   private applyTone() {
-    this.renderer.toneMapping = this.realistic ? (this.glassLook ? THREE.ACESFilmicToneMapping : THREE.NeutralToneMapping) : THREE.NoToneMapping;
-    this.renderer.toneMappingExposure = this.realistic && this.glassLook ? 0.95 : 1;
+    this.renderer.toneMapping = this.baked ? THREE.ACESFilmicToneMapping : this.realistic ? (this.glassLook ? THREE.ACESFilmicToneMapping : THREE.NeutralToneMapping) : THREE.NoToneMapping;
+    this.renderer.toneMappingExposure = this.baked ? this.bakedExposure : this.realistic && this.glassLook ? 0.95 : 1;
     this.scene.environmentIntensity = this.dark ? (this.glassLook ? 0.2 : 0.24) : 1;
   }
 
@@ -659,6 +660,8 @@ export class PlanScene {
   setStates(states: Record<string, HassEntity>) {
     setDaylight(states["sun.sun"]?.state !== "below_horizon");
     this.lastSun = states["sun.sun"];
+    this.lastStates = states;
+    this.baked?.setStates(states);
     this.followSun(states["sun.sun"]);
     for (const { piece, entity } of this.pieces.values()) piece.update(entity ? states[entity] : undefined);
     this.syncFeeds();
@@ -754,7 +757,7 @@ export class PlanScene {
           feed.frame();
           any = true;
         }
-      this.renderer.render(this.scene, this.camera);
+      this.draw();
       this.anim = any ? requestAnimationFrame(loop) : 0;
     };
     this.anim = requestAnimationFrame(loop);
@@ -938,11 +941,41 @@ export class PlanScene {
       this.camera.zoom = fromZoom + (toZoom - fromZoom) * e;
       this.camera.updateProjectionMatrix();
       this.placeCamera();
-      if (!this.photoOnly) this.renderer.render(this.scene, this.camera);
+      if (!this.photoOnly) this.draw();
       this.onRender?.();
       this.tween = k < 1 ? requestAnimationFrame(step) : 0;
     };
     this.tween = requestAnimationFrame(step);
+  }
+
+  /** The prepared model with baked light, when the floor has one: it stands in for everything drawn here. */
+  private baked?: BakedHome;
+  private bakedKey = "";
+  private lastStates?: Record<string, HassEntity>;
+  setBaked(model?: PlanModel) {
+    const key = model ? `${model.glb}|${model.colour}` : "";
+    if (key === this.bakedKey) return;
+    this.bakedKey = key;
+    this.baked?.dispose();
+    this.baked = undefined;
+    if (model) {
+      this.baked = new BakedHome(model, () => this.render());
+      this.scene.add(this.baked.group);
+      if (this.lastStates) this.baked.setStates(this.lastStates);
+    }
+    // The drawn plan stays for taps and for placing labels, but is not shown.
+    this.group.visible = !model;
+    this.bakedExposure = model?.exposure ?? 0.75;
+    this.applyTone();
+    this.render();
+  }
+  private bakedExposure = 0.75;
+
+  /** One frame. The baked model eases its lights, shutters and walls, and asks for another frame while it moves. */
+  private draw() {
+    const moving = this.baked?.tick(this.camera, this.target) ?? false;
+    this.renderer.render(this.scene, this.camera);
+    if (moving) this.render();
   }
 
   setPhotoOnly(on: boolean) {
@@ -991,7 +1024,7 @@ export class PlanScene {
       const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
       this.elevation = from + (to - from) * e;
       this.placeCamera();
-      this.renderer.render(this.scene, this.camera);
+      this.draw();
       this.onRender?.();
       this.tilt = k < 1 ? requestAnimationFrame(step) : 0;
     };
@@ -1023,7 +1056,7 @@ export class PlanScene {
       const e = 1 - Math.pow(1 - k, 3);
       this.azimuth = from + (to - from) * e;
       this.placeCamera();
-      this.renderer.render(this.scene, this.camera);
+      this.draw();
       this.onRender?.();
       this.spin = k < 1 ? requestAnimationFrame(step) : 0;
     };
@@ -1092,12 +1125,13 @@ export class PlanScene {
     if (this.frame) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
-      if (!this.photoOnly) this.renderer.render(this.scene, this.camera);
+      if (!this.photoOnly) this.draw();
       this.onRender?.();
     });
   }
 
   dispose() {
+    this.baked?.dispose();
     cancelAnimationFrame(this.frame);
     cancelAnimationFrame(this.anim);
     cancelAnimationFrame(this.tween);
