@@ -490,6 +490,8 @@ export class SnFloorplan extends LitElement {
       if (delta < -Math.PI) delta += 2 * Math.PI;
       this.gesture.twist = ang;
       if (Math.abs(delta) > 0.002) this.scene.rotateBy((-delta * 180) / Math.PI, false);
+      // The lifelike model turns with one finger, so two fingers also slide it.
+      if (this.bakedActive) this.scene.pan((cur.x - prev.x) / 2, (cur.y - prev.y) / 2);
       return;
     }
     const dx = cur.x - prev.x;
@@ -508,8 +510,13 @@ export class SnFloorplan extends LitElement {
       this.scene.movePiece(drag.id, drag.x, drag.y);
       return;
     }
-    if (this.gesture?.rotate) this.scene.rotateBy(dx * 0.4, false);
-    else this.scene.pan(dx, dy);
+    // The lifelike model is held and turned like an object: a plain drag turns and tilts it, and the right button
+    // (or Shift) slides it. The drawn plan keeps its own way: a plain drag slides, the right button turns.
+    const turn = this.bakedActive ? !this.gesture?.rotate : !!this.gesture?.rotate;
+    if (turn) {
+      this.scene.rotateBy(dx * (this.bakedActive ? 0.3 : 0.4), false);
+      if (this.bakedActive) this.scene.tiltBy(dy * 0.18);
+    } else this.scene.pan(dx, dy);
   };
 
   /** Arranging furniture and floors happens right on the plan while the dashboard is in edit mode. */

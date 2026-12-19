@@ -1008,6 +1008,15 @@ export class PlanScene {
   }
 
   /** Glides the camera up or down to a view height (top-down, eye level…). */
+  /** Tilts the view by a few degrees, between almost level and straight down. For dragging the lifelike model. */
+  tiltBy(deg: number) {
+    cancelAnimationFrame(this.tilt);
+    this.tilt = 0;
+    this.elevation = THREE.MathUtils.clamp(this.elevation + THREE.MathUtils.degToRad(deg), THREE.MathUtils.degToRad(6), THREE.MathUtils.degToRad(89));
+    this.placeCamera();
+    this.render();
+  }
+
   setElevation(deg: number, animate = true) {
     cancelAnimationFrame(this.tilt);
     const to = THREE.MathUtils.degToRad(deg);

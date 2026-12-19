@@ -12,7 +12,7 @@ Integration domain: `smartnest_pro`. SmartNest Pro requires an active customer l
 
 ## What's new in 0.30.0
 
-A floor can carry a **prepared 3D model with baked light** (`plan.floors[].model`): a model of the home built and lit ahead of time, shown in place of the drawn plan on capable screens. Every light of the home has its own baked picture, so lamps switch, dim and change colour live with soft shadows and bounced light; shutters follow their covers; an outer wall standing in the way steps aside. Rooms, labels, device marks and taps work as before. Light-quality screens keep the drawn plan. The model is made outside SmartNest and there is no screen for uploading one yet. In the liquid glass theme the plan's buttons now stand in a column at the side.
+A floor can carry a **prepared 3D model with baked light** (`plan.floors[].model`): a model of the home built and lit ahead of time, shown in place of the drawn plan on capable screens. Every light of the home has its own baked picture, so lamps switch, dim and change colour live with soft shadows and bounced light; shutters follow their covers; an outer wall standing in the way steps aside. Rooms, labels, device marks and taps work as before. Light-quality screens keep the drawn plan. The model is made outside SmartNest and there is no screen for uploading one yet. In the liquid glass theme the plan's buttons now stand in a column at the side. The lifelike model is turned and tilted by dragging it (0.30.1); the right mouse button, Shift or two fingers slide it.
 
 ## What's new in 0.29.0
 
