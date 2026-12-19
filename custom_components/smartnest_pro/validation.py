@@ -292,3 +292,18 @@ def validate_config(config: Any) -> None:
             text(underlay.get("url"), "plan image URL")
             for key in ("x", "y", "width", "opacity"):
                 number(underlay.get(key), f"plan image {key}", positive=key == "width")
+        if "photo" in floor and floor["photo"] is not None:
+            photo = floor["photo"]
+            if not isinstance(photo, dict):
+                fail("Invalid floor photo")
+            for key in ("day", "night_off", "night_on"):
+                if key in photo and photo[key] is not None:
+                    text(photo[key], f"floor photo {key}")
+            for key in ("aspect", "scaleV"):
+                if key in photo and photo[key] is not None:
+                    number(photo[key], f"floor photo {key}", positive=True)
+            for key in ("u0", "v0"):
+                if key in photo and photo[key] is not None:
+                    number(photo[key], f"floor photo {key}")
+            if "enabled" in photo and photo["enabled"] is not None and type(photo["enabled"]) is not bool:
+                fail("Invalid floor photo enabled flag")

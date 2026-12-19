@@ -606,4 +606,12 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
                 await self.runtime.async_save_config({'hero': {}, 'settings': {}, 'experience': {'maintenance': [{'id': 'filter', **fields}]}})
         await self.runtime.async_save_config({'hero': {}, 'settings': {}, 'experience': {'maintenance': [{'id': 'filter', 'usage_entity': 'sensor.filter_hours', 'usage_interval': 100, 'usage_baseline': 0}]}})
 
+    async def test_floor_photo_validation(self):
+        base_floor = {'id': 'f1', 'name': 'Home', 'rooms': [], 'doors': []}
+        for bad_photo in ['bad', {'day': 123}, {'aspect': 0}, {'scaleV': -0.1}, {'u0': float('nan')}, {'enabled': 'yes'}]:
+            with self.subTest(photo=bad_photo), self.assertRaises(ValueError):
+                await self.runtime.async_save_config({'hero': {}, 'settings': {}, 'plan': {'floors': [{**base_floor, 'photo': bad_photo}], 'devices': {}}})
+        valid_photo = {'day': '/smartnest_pro_files/house/day.webp', 'night_off': '/smartnest_pro_files/house/off.webp', 'night_on': '/smartnest_pro_files/house/on.webp', 'aspect': 1.6, 'u0': 0.4726, 'v0': 0.53469, 'scaleV': 0.064586, 'enabled': True}
+        await self.runtime.async_save_config({'hero': {}, 'settings': {}, 'plan': {'floors': [{**base_floor, 'photo': valid_photo}], 'devices': {}}})
+
 if __name__ == '__main__': unittest.main()

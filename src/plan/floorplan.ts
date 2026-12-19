@@ -52,6 +52,9 @@ type ViewKey = keyof typeof VIEW_ANGLES;
 import { openPlanEditor } from "./editor";
 import { doorSheet, hasDoor } from "../popups/door-view";
 import { consoleSheet } from "../popups/console-view";
+import { lightweight } from "../experience";
+import "./photo-view";
+import { hasPhoto, photoScreenRect } from "./photo-proj";
 
 const COLORS: [number, number, number][] = [
   [120, 160, 255],
@@ -145,6 +148,9 @@ export class SnFloorplan extends LitElement {
   @state() private heatmap = readPref("sn-plan-heatmap") === "1";
   @state() private statusMarks = readPref("sn-plan-status-marks") !== "0";
   @state() private powerLabels = readPref("sn-plan-power-labels") === "1";
+  /** Per-screen toggle when a floor has photorealistic renders: undefined follows floor.photo.enabled (default true). */
+  @state() private photoMode?: boolean = readPref("sn-plan-photo") === null ? undefined : readPref("sn-plan-photo") === "1";
+  private robotTargets = new Map<string, string[] | undefined>();
   private telemetryHass?: Hass;
   private telemetryCache = new Map<string, DeviceTelemetry>();
   private timerTick?: number;
@@ -241,6 +247,27 @@ export class SnFloorplan extends LitElement {
     return floors.find((f) => f.id === (this.fixedFloor ?? this.floorId)) ?? floors[0];
   }
 
+  /** True while the photorealistic architectural layer is actively shown instead of the WebGL clay/3D render. */
+  private get photoActive(): boolean {
+    const fl = this.floor;
+    if (!fl || !hasPhoto(fl) || this.photoMode === false) return false;
+    if (this.ctx.editing || this.arranging || this.pick || this.isFlat || this.heatmap) return false;
+    if (!this.scene) return false;
+    return Math.abs(this.scene.azimuthDeg - 38) < 1.5 && Math.abs(this.scene.elevationDeg - 52) < 1.5;
+  }
+
+  private togglePhotoMode() {
+    const next = !this.photoActive;
+    this.photoMode = next;
+    writePref("sn-plan-photo", next ? "1" : "0");
+    if (next && this.scene) {
+      this.flat = false;
+      writePref("sn-plan-flat", "0");
+      this.view = "normal";
+      this.scene.resetPhotoAngle();
+    }
+  }
+
   disconnectedCallback() {
     super.disconnectedCallback();
     this.resize.disconnect();
@@ -268,9 +295,12 @@ export class SnFloorplan extends LitElement {
         // TVs show what's on them on the Home plan, not in the robot's room picker.
         if (!this.pick) scene.hass = () => this.ctx.hass;
         this.scene = scene;
-        const saved = Number(readPref("sn-plan-azimuth"));
-        if (Number.isFinite(saved) && readPref("sn-plan-azimuth") !== null) scene.setAzimuth(saved);
-        if (this.view !== "normal") scene.setElevation(VIEW_ANGLES[this.view], false);
+        const wantPhoto = hasPhoto(this.floor) && this.photoMode !== false && !this.pick;
+        if (!wantPhoto) {
+          const saved = Number(readPref("sn-plan-azimuth"));
+          if (Number.isFinite(saved) && readPref("sn-plan-azimuth") !== null) scene.setAzimuth(saved);
+          if (this.view !== "normal") scene.setElevation(VIEW_ANGLES[this.view], false);
+        }
         this.palette = this.ctx.palette;
         this.resize.observe(host);
         const r = host.getBoundingClientRect();
@@ -325,6 +355,7 @@ export class SnFloorplan extends LitElement {
     scene.setTopInset(open && !this.isFlat ? 76 : 0);
     scene.setFrontWallsHidden(this.hideFrontWalls ?? open);
     scene.setHeatmap(this.heatmap && !this.pick);
+    scene.setPhotoOnly(this.photoActive);
     const lives = this.lives(floor);
     const alerts = this.pick ? [] : cameraAlerts(this.ctx.hass, floor, this.ctx.config);
     const marks: Record<string, Mark> = {};
@@ -377,9 +408,15 @@ export class SnFloorplan extends LitElement {
           const map = config.robots?.[entity]?.segments ?? {};
           const fresh = run && Date.now() / 1000 - run.at < 4 * 3600;
           const rooms = fresh && run.segments ? Object.keys(map).filter((id) => run.segments!.includes(map[id])) : [];
-          this.scene?.setRobotRooms(entity, rooms.length ? rooms : undefined);
+          const nextRooms = rooms.length ? rooms : undefined;
+          this.robotTargets.set(entity, nextRooms);
+          this.scene?.setRobotRooms(entity, nextRooms);
+          this.requestUpdate();
         })
-        .catch(() => this.scene?.setRobotRooms(entity, undefined));
+        .catch(() => {
+          this.robotTargets.set(entity, undefined);
+          this.scene?.setRobotRooms(entity, undefined);
+        });
     }
   }
 
@@ -979,17 +1016,36 @@ export class SnFloorplan extends LitElement {
     const linked = new Set((floor.furniture ?? []).map((f) => f.entity).filter(Boolean));
     // Devices that have a piece of furniture are controlled through it: no floating icon on top.
     const devices = scene && !this.pick ? placedDevices(hass, config, floor).filter((d) => !linked.has(d.id)) : [];
-    const lives = new Map(this.lives(floor).map((l) => [l.roomId, l]));
+    const livesList = this.lives(floor);
+    const lives = new Map(livesList.map((l) => [l.roomId, l]));
     const b = bounds(floor);
     const view = scene?.viewRect();
     const floors = config.plan.floors;
     const ringDev = this.ring?.split("|")[0];
     const positions = new Map(placedDevices(hass, config, floor).map(d=>[d.id,{x:d.x,y:d.y}]));
     for(const piece of floor.furniture??[])if(piece.entity&&hass.states[piece.entity])positions.set(piece.entity,{x:piece.x,y:piece.y});
+    const photoOn = this.photoActive;
+    scene?.setPhotoOnly(photoOn);
+    const photoRect = photoOn && scene ? photoScreenRect(floor, (x, y, z) => scene.project(x, y, z)) : undefined;
 
     return html`
       <div class="canvas" @contextmenu=${(e: Event) => e.preventDefault()} @pointerdown=${this.down} @pointermove=${this.move} @pointerup=${this.up} @pointercancel=${this.up} @wheel=${this.wheel}>
         ${this.failed ? html`<div class="empty">${t("plan_failed")}</div>` : !scene ? html`<div class="plan-loading" role="status"><svg viewBox="${b.x - 1} ${b.y - 1} ${b.w + 2} ${b.h + 2}" aria-hidden="true">${floor.rooms.map(room => svg`<polygon points=${roomPts(room).map(point => `${point.x},${point.y}`).join(" ")}></polygon>`)}</svg><span>${this.text("عم نجهّز مخطط بيتك…", "Preparing your home plan…")}</span></div>` : nothing}
+        ${photoOn && photoRect
+          ? html`<sn-photo-plan
+              .ctx=${this.ctx}
+              .floor=${floor}
+              .lives=${livesList}
+              .rect=${photoRect}
+              .robotTargets=${this.robotTargets}
+              ?lowfx=${lightweight(config)}
+              ?focused=${!!this.focusRoom}
+              @photo-entity=${(e: CustomEvent<{ entity: string; x: number; y: number }>) => {
+                this.ringAt = { x: e.detail.x, y: e.detail.y };
+                void this.openRing(e.detail.entity);
+              }}
+            ></sn-photo-plan>`
+          : nothing}
       </div>
       ${scene
         ? html`<div class="overlay">
@@ -1116,6 +1172,11 @@ export class SnFloorplan extends LitElement {
             : nothing}`
         : nothing}
       <div class="ui tools">
+        ${hasPhoto(floor) && !this.pick && !editing
+          ? html`<button class="tool wide ${photoOn ? "on" : ""}" aria-pressed=${photoOn} title=${this.text("تبديل العرض الواقعي / ثلاثي الأبعاد", "Toggle photorealistic / 3D view")} @click=${() => this.togglePhotoMode()}>
+              ${icon(mdiImageOutline, 17)}${photoOn ? this.text("واقعي", "Photo") : "3D"}
+            </button>`
+          : nothing}
         <button class="tool" aria-pressed=${this.isFlat} title=${this.text("تبديل عرض المخطط", "Switch plan view")} @click=${() => { this.flat = !this.isFlat; writePref("sn-plan-flat", this.flat ? "1" : "0"); this.scene?.setFlatView(this.flat); }}>${this.isFlat ? "2D" : "3D"}</button>
         ${editing && !this.pick
           ? html`<div class="walls" title=${t("wall_height")}>

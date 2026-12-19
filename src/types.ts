@@ -341,6 +341,24 @@ export interface GameLinks {
   week?: string;
 }
 
+/** Photorealistic architectural cutaway layers for a floor, pixel-aligned with the 3D isometric view. */
+export interface PlanPhoto {
+  /** Daytime render (transparent PNG/WebP or flat-background JPG). */
+  day?: string;
+  /** Nighttime render with every interior light OFF. */
+  night_off?: string;
+  /** Nighttime render with every interior light ON (warm 2700K). */
+  night_on?: string;
+  /** Image aspect ratio (width / height). Defaults to 16 / 10 (1.6) or natural dimensions. */
+  aspect?: number;
+  /** Optional alignment calibration relative to the canonical isometric camera (azimuth 38°, elevation 52°). */
+  u0?: number;
+  v0?: number;
+  scaleV?: number;
+  /** Whether the photorealistic view is active by default when images are present (defaults to true). */
+  enabled?: boolean;
+}
+
 export interface PlanFloor {
   id: string;
   name: string;
@@ -353,6 +371,8 @@ export interface PlanFloor {
   wallHeight?: number;
   /** A photo of the real plan to trace over in the editor; never shown in 3D. */
   underlay?: { url: string; x: number; y: number; width: number; opacity: number };
+  /** Photorealistic day/night renders layered directly over the floor plan with live lighting and animations. */
+  photo?: PlanPhoto;
 }
 
 export interface Plan {

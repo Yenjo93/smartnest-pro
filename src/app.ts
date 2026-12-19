@@ -59,6 +59,7 @@ import "./ui/level";
 import "./ui/pin-pad";
 import "./ui/screensaver";
 import "./cards/glass-dock";
+import "./cards/glass-rooms";
 import "./plan/floorplan";
 import {placedDevices} from "./plan/live";
 import "./cards/energy-card";
@@ -153,6 +154,8 @@ export class SmartNestProPanel extends LitElement {
   @state() private toastMsg?: string;
   /** The room panel floating over the Home plan. */
   @state() private panelOpen = false;
+  /** On phones with the Liquid Glass theme: large visual room cards by default, or the interactive floor plan. */
+  @state() private phoneHomeMode: "cards" | "plan" = "cards";
   @state() private width = 1200;
   @state() private query = "";
   @state() private searchIndex = 0;
@@ -1105,10 +1108,38 @@ export class SmartNestProPanel extends LitElement {
     const hiddenRooms = c.config.pages.rooms?.hidden ?? [];
     const list = areas(c.hass).filter((a) => !hiddenRooms.includes(a.area_id));
     const glass = c.config.settings.theme === "glass";
+    if (glass) {
+      return html`<div class="home-phone glass-phone">
+        ${this.pulse(c)}
+        <sn-glass-nudge .ctx=${c}></sn-glass-nudge>
+        <sn-now-playing .ctx=${c}></sn-now-playing>
+        <sn-scene-bar .ctx=${c}></sn-scene-bar>
+        <sn-glass-dock .ctx=${c}></sn-glass-dock>
+        <div class="phone-switch" role="tablist">
+          <button
+            role="tab"
+            aria-selected=${this.phoneHomeMode === "cards"}
+            class=${this.phoneHomeMode === "cards" ? "on" : ""}
+            @click=${() => (this.phoneHomeMode = "cards")}
+          >
+            ${c.rtl ? "الغرف" : "Rooms"}
+          </button>
+          <button
+            role="tab"
+            aria-selected=${this.phoneHomeMode === "plan"}
+            class=${this.phoneHomeMode === "plan" ? "on" : ""}
+            @click=${() => (this.phoneHomeMode = "plan")}
+          >
+            ${c.rtl ? "المخطط" : "Floor Plan"}
+          </button>
+        </div>
+        ${this.phoneHomeMode === "cards"
+          ? html`<sn-glass-rooms .ctx=${c}></sn-glass-rooms>`
+          : html`<sn-floorplan class="plan" .ctx=${c}></sn-floorplan>`}
+      </div>`;
+    }
     return html`<div class="home-phone">
-      ${glass ? html`${this.pulse(c)}<sn-glass-nudge .ctx=${c}></sn-glass-nudge><sn-now-playing .ctx=${c}></sn-now-playing>` : nothing}
       <sn-scene-bar .ctx=${c}></sn-scene-bar>
-      ${glass ? html`<sn-glass-dock .ctx=${c}></sn-glass-dock>` : nothing}
       <sn-floorplan class="plan" .ctx=${c}></sn-floorplan>
       ${list.length
         ? html`<div class="room-chips">
@@ -1966,7 +1997,36 @@ export class SmartNestProPanel extends LitElement {
       .home-phone {
         display: flex;
         flex-direction: column;
-        gap: 16px;
+        gap: 14px;
+      }
+      .phone-switch {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 4px;
+        padding: 4px;
+        border-radius: 999px;
+        background: var(--sn-glass-fill, rgba(20, 24, 38, 0.54));
+        border: 1px solid var(--sn-glass-border, rgba(255, 255, 255, 0.16));
+        backdrop-filter: var(--sn-blur);
+        -webkit-backdrop-filter: var(--sn-blur);
+        box-shadow: inset 0 1px 0 var(--sn-glass-hi, rgba(255, 255, 255, 0.22));
+      }
+      .phone-switch button {
+        height: 40px;
+        border: 0;
+        border-radius: 999px;
+        background: transparent;
+        color: var(--sn-text-dim);
+        font: inherit;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.22s ease, color 0.22s ease, box-shadow 0.22s ease;
+      }
+      .phone-switch button.on {
+        background: rgba(255, 255, 255, 0.16);
+        color: #fff;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 4px 12px rgba(0, 0, 0, 0.25);
       }
       .home-phone .plan {
         height: 62vh;

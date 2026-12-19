@@ -128,6 +128,8 @@ export class PlanScene {
   private flatView = false;
   private hideFrontWalls = false;
   private heatmap = false;
+  /** Photo mode active: keep the camera/raycast matrices alive while skipping WebGL draw calls (saves Pi GPU/heat). */
+  private photoOnly = false;
   private viewBeforeFlat?: { elevation: number; azimuth: number };
   /** The realistic look: image-based light from a soft studio room, filmic tone mapping, real models. */
   private realistic = false;
@@ -908,11 +910,36 @@ export class PlanScene {
       this.camera.zoom = fromZoom + (toZoom - fromZoom) * e;
       this.camera.updateProjectionMatrix();
       this.placeCamera();
-      this.renderer.render(this.scene, this.camera);
+      if (!this.photoOnly) this.renderer.render(this.scene, this.camera);
       this.onRender?.();
       this.tween = k < 1 ? requestAnimationFrame(step) : 0;
     };
     this.tween = requestAnimationFrame(step);
+  }
+
+  setPhotoOnly(on: boolean) {
+    if (this.photoOnly === on) return;
+    this.photoOnly = on;
+    this.renderer.domElement.style.opacity = on ? "0" : "1";
+    this.renderer.domElement.style.transition = "opacity 0.28s ease";
+    if (!on) this.render();
+    else this.onRender?.();
+  }
+
+  /** Restores the canonical isometric angle (38° azimuth, 52° elevation, non-flat) so photo overlays align cleanly. */
+  resetPhotoAngle() {
+    cancelAnimationFrame(this.spin);
+    cancelAnimationFrame(this.tilt);
+    this.flatView = false;
+    this.azimuth = THREE.MathUtils.degToRad(DEFAULT_AZIMUTH);
+    this.elevation = THREE.MathUtils.degToRad(VIEWS.normal);
+    this.placeCamera();
+    this.updateFrustum();
+    this.render();
+  }
+
+  get elevationDeg() {
+    return THREE.MathUtils.radToDeg(this.elevation);
   }
 
   get azimuthDeg() {
@@ -1037,7 +1064,7 @@ export class PlanScene {
     if (this.frame) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
-      this.renderer.render(this.scene, this.camera);
+      if (!this.photoOnly) this.renderer.render(this.scene, this.camera);
       this.onRender?.();
     });
   }
