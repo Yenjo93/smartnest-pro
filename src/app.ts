@@ -6,6 +6,10 @@ import {
   mdiClose,
   mdiCog,
   mdiDoorOpen,
+  mdiFlashOutline,
+  mdiLightbulbOnOutline,
+  mdiShieldCheckOutline,
+  mdiThermometer,
   mdiHomeOutline,
   mdiLeaf,
   mdiMagnify,
@@ -54,6 +58,7 @@ import "./ui/sheet";
 import "./ui/level";
 import "./ui/pin-pad";
 import "./ui/screensaver";
+import "./cards/glass-dock";
 import "./plan/floorplan";
 import {placedDevices} from "./plan/live";
 import "./cards/energy-card";
@@ -75,6 +80,25 @@ import { REMOTES_PAGE, remoteCards } from "./pages/remotes-page";
 installFonts();
 
 type LicenseStatus = { valid: boolean; reason: string };
+
+/**
+ * Liquid glass look: the colours behind the glass follow the sun and the weather. Dawn and dusk are the hour
+ * around the horizon; without a sun entity the clock decides.
+ */
+function skyOf(c: Ctx): { phase: "dawn" | "day" | "dusk" | "night"; wx: "clear" | "cloud" | "rain" } {
+  const sun = c.hass.states["sun.sun"];
+  const el = sun?.attributes.elevation as number | undefined;
+  let phase: "dawn" | "day" | "dusk" | "night";
+  if (typeof el === "number") phase = el < -6 ? "night" : el < 8 ? (sun!.attributes.rising ? "dawn" : "dusk") : "day";
+  else {
+    const h = new Date().getHours();
+    phase = h < 5 || h >= 20 ? "night" : h < 8 ? "dawn" : h >= 17 ? "dusk" : "day";
+  }
+  const id = weatherEntity(c);
+  const w = id ? c.hass.states[id]?.state ?? "" : "";
+  const wx = /rain|pouring|lightning|hail|snow/.test(w) ? "rain" : /cloud|fog/.test(w) ? "cloud" : "clear";
+  return { phase, wx };
+}
 
 type Page = "home" | "rooms" | "climate" | "lights" | "robot" | "family" | "energy" | "security" | "media" | "custom" | "remotes";
 /** Phone tab bar: these first, the rest under "More". */
@@ -594,7 +618,7 @@ export class SmartNestProPanel extends LitElement {
     const lang = resolveLang(config.settings.language, this.hass!.language ?? "en");
     const room = this.room && this.hass!.areas?.[this.room] ? this.room : this.defaultRoom(config);
     const theme = config.settings.theme;
-    const palette: Palette = theme === "purple" ? "purple" : theme === "dark" || (theme === "auto" && !!this.hass!.themes?.darkMode) ? "dark" : "light";
+    const palette: Palette = theme === "purple" ? "purple" : theme === "dark" || theme === "glass" || (theme === "auto" && !!this.hass!.themes?.darkMode) ? "dark" : "light";
     const ctx: Ctx = {
       hass: managedHass,
       config,
@@ -772,6 +796,35 @@ export class SmartNestProPanel extends LitElement {
         ? html`<button class="greet-name" title=${c.t("rename")} @click=${() => this.renameTop(c)}>${name}</button>`
         : html`<strong>${name}</strong>`
     }</div>`;
+  }
+
+  /**
+   * Liquid glass look only: the house at a glance under the greeting. The time, then lights on, temperature,
+   * open doors and power now. Each chip opens its page; a chip with nothing to say stays out.
+   */
+  private pulse(c: Ctx) {
+    const st = c.hass.states;
+    const now = new Date();
+    const time = now.toLocaleTimeString(c.rtl ? "ar" : "en", { hour: "2-digit", minute: "2-digit", hour12: false, numberingSystem: "latn" } as Intl.DateTimeFormatOptions);
+    const date = now.toLocaleDateString(c.rtl ? "ar" : "en", { weekday: "long", day: "numeric", month: "long", numberingSystem: "latn" } as Intl.DateTimeFormatOptions);
+    const inArea = (id: string) => !!c.hass.entities?.[id]?.area_id || !!c.hass.devices?.[c.hass.entities?.[id]?.device_id ?? ""]?.area_id;
+    const lights = Object.keys(st).filter((id) => id.startsWith("light.") && st[id].state === "on" && inArea(id) && !Array.isArray(st[id].attributes.entity_id)).length;
+    const climate = c.config.home.climate ? st[c.config.home.climate] : undefined;
+    const temp = typeof climate?.attributes.current_temperature === "number" ? (climate.attributes.current_temperature as number) : undefined;
+    const doors = Object.keys(st).filter((id) => id.startsWith("binary_sensor.") && st[id].state === "on" && ["door", "garage_door"].includes(String(st[id].attributes.device_class))).length;
+    const kw = c.config.experience?.power_entity ? powerKw(st[c.config.experience.power_entity]) : undefined;
+    const has = (p: string) => this.navOrder.includes(p as Page);
+    const chip = (path: string, text: string, page: string, tone = "") =>
+      html`<button class="pulse-chip ${tone}" ?disabled=${!has(page)} @click=${() => this.go(page as Page)}><span class="pi">${icon(path, 16)}</span>${text}</button>`;
+    return html`<div class="pulse">
+      <div class="pulse-time"><strong>${time}</strong><span>${date}</span></div>
+      <div class="pulse-chips">
+        ${chip(mdiLightbulbOnOutline, lights ? (c.rtl ? `${lights} ضو شغّال` : `${lights} light${lights > 1 ? "s" : ""} on`) : c.rtl ? "الأضوية مطفية" : "Lights off", "lights", lights ? "warm" : "")}
+        ${temp !== undefined ? chip(mdiThermometer, `${temp.toFixed(1)}°`, "climate") : nothing}
+        ${chip(doors ? mdiDoorOpen : mdiShieldCheckOutline, doors ? (c.rtl ? `${doors} باب مفتوح` : `${doors} door${doors > 1 ? "s" : ""} open`) : c.rtl ? "البيت مسكّر" : "All closed", "security", doors ? "alert" : "ok")}
+        ${kw !== undefined ? chip(mdiFlashOutline, `${kw.toFixed(2)} ${c.rtl ? "ك.واط" : "kW"}`, "energy") : nothing}
+      </div>
+    </div>`;
   }
 
   /** The names at the top: the greeting's name and the dashboard title. Saved straight away. */
@@ -1025,9 +1078,15 @@ export class SmartNestProPanel extends LitElement {
     return html`<div class="home-plan">
       <sn-floorplan class="plan" .ctx=${c} @unfocus=${() => (this.panelOpen = false)}></sn-floorplan>
       <div class="plan-top">
-        ${this.greeting(c)}
+        <div class="greet-col">
+          ${this.greeting(c)}
+          ${c.config.settings.theme === "glass"
+            ? html`${this.pulse(c)}<sn-glass-nudge .ctx=${c}></sn-glass-nudge><sn-now-playing .ctx=${c}></sn-now-playing>`
+            : nothing}
+        </div>
         <sn-scene-bar .ctx=${c}></sn-scene-bar>
       </div>
+      ${c.config.settings.theme === "glass" ? html`<div class="plan-dock"><sn-glass-dock .ctx=${c}></sn-glass-dock></div>` : nothing}
       ${this.panelOpen && c.room
         ? html`<aside class="room-float">
             <button class="round close" aria-label=${c.t("cancel")} @click=${this.closePanel}>${icon(mdiClose, 18)}</button>
@@ -1045,8 +1104,11 @@ export class SmartNestProPanel extends LitElement {
   private homePhone(c: Ctx) {
     const hiddenRooms = c.config.pages.rooms?.hidden ?? [];
     const list = areas(c.hass).filter((a) => !hiddenRooms.includes(a.area_id));
+    const glass = c.config.settings.theme === "glass";
     return html`<div class="home-phone">
+      ${glass ? html`${this.pulse(c)}<sn-glass-nudge .ctx=${c}></sn-glass-nudge><sn-now-playing .ctx=${c}></sn-now-playing>` : nothing}
       <sn-scene-bar .ctx=${c}></sn-scene-bar>
+      ${glass ? html`<sn-glass-dock .ctx=${c}></sn-glass-dock>` : nothing}
       <sn-floorplan class="plan" .ctx=${c}></sn-floorplan>
       ${list.length
         ? html`<div class="room-chips">
@@ -1095,6 +1157,15 @@ export class SmartNestProPanel extends LitElement {
     const s = c.config.settings;
     this.toggleAttribute("dark", c.palette !== "light");
     this.setAttribute("palette", c.palette);
+    this.toggleAttribute("glass", c.config.settings.theme === "glass");
+    if (c.config.settings.theme === "glass") {
+      const sky = skyOf(c);
+      this.setAttribute("sky", sky.phase);
+      this.setAttribute("wx", sky.wx);
+    } else {
+      this.removeAttribute("sky");
+      this.removeAttribute("wx");
+    }
     this.toggleAttribute("lowfx", lightweight(c.config));
     this.toggleAttribute("phone", this.phone);
     this.dir = c.rtl ? "rtl" : "ltr";
@@ -1105,7 +1176,7 @@ export class SmartNestProPanel extends LitElement {
     const page = this.renderPage(c);
 
     return html`
-      <div class="bg"></div>
+      <div class="bg">${this.getAttribute("wx") === "rain" ? html`<span class="rain"></span>` : nothing}</div>
       ${this.connectionLost?html`<div class="connection-status" role="status">${c.rtl?'الاتصال بـHome Assistant مقطوع. العرض محفوظ، والأوامر متوقفة حتى يرجع الاتصال.':'Home Assistant is disconnected. Cached display remains; commands are paused until reconnection.'}</div>`:nothing}
       ${c.childMode?html`<span class="child-status">${c.rtl?'وضع الأطفال':'Child mode'}</span>`:nothing}
       ${this.phone
@@ -1185,6 +1256,267 @@ export class SmartNestProPanel extends LitElement {
         inset: 0;
         background: var(--sn-bg);
         z-index: 0;
+      }
+      /* Liquid glass: three soft colours drift behind everything. Still on light screens and reduced motion. */
+      :host([glass]) .bg::before,
+      :host([glass]) .bg::after {
+        content: "";
+        position: absolute;
+        border-radius: 50%;
+        filter: blur(90px);
+        opacity: 0.55;
+        will-change: transform;
+      }
+      :host([glass]) .bg::before {
+        width: 58vw;
+        height: 58vw;
+        top: -22vw;
+        inset-inline-start: -12vw;
+        animation: sn-drift-a 46s ease-in-out infinite alternate;
+      }
+      :host([glass]) .bg::after {
+        width: 52vw;
+        height: 52vw;
+        bottom: -24vw;
+        inset-inline-end: -10vw;
+        animation: sn-drift-b 58s ease-in-out infinite alternate;
+      }
+      :host([glass][lowfx]) .bg::before,
+      :host([glass][lowfx]) .bg::after {
+        animation: none;
+        filter: none;
+        opacity: 0.22;
+      }
+      @keyframes sn-drift-a {
+        to {
+          transform: translate(14vw, 10vh) scale(1.15);
+        }
+      }
+      @keyframes sn-drift-b {
+        to {
+          transform: translate(-12vw, -12vh) scale(1.2);
+        }
+      }
+      :host([glass]) .home-plan {
+        background: linear-gradient(160deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02) 40%, rgba(255, 255, 255, 0.06));
+        border-color: rgba(255, 255, 255, 0.2);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 0 60px rgba(120, 160, 255, 0.07), 0 30px 80px -30px rgba(0, 0, 0, 0.8);
+        border-radius: 36px;
+      }
+      :host([glass]) .rail {
+        background: var(--sn-glass-fill);
+        border-color: var(--sn-glass-border);
+      }
+      :host([glass]) .rail button.on {
+        color: #06231a;
+      }
+      :host([glass]) .rail .ind {
+        background: linear-gradient(145deg, #d6fff0, var(--sn-accent-strong));
+        box-shadow: 0 0 22px var(--sn-accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+      }
+      :host([glass]) .brand span {
+        font-weight: 500;
+        letter-spacing: 0.01em;
+        background: linear-gradient(90deg, #fff, #b9d4ff);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+      .greet-col {
+        display: grid;
+        gap: 14px;
+        min-width: 0;
+      }
+      .pulse {
+        display: grid;
+        gap: 12px;
+      }
+      .pulse-time {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+        color: var(--sn-text-on-bg);
+      }
+      .pulse-time strong {
+        font-size: 44px;
+        font-weight: 200;
+        letter-spacing: -0.03em;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+      }
+      .pulse-time span {
+        font-size: 14px;
+        color: var(--sn-text-on-bg-dim);
+      }
+      .pulse-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        max-width: 340px;
+      }
+      .pulse-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        height: 40px;
+        padding: 0 14px 0 6px;
+        border-radius: 999px;
+        border: 1px solid var(--sn-glass-border);
+        background: var(--sn-glass-fill, var(--sn-glass));
+        backdrop-filter: var(--sn-blur);
+        -webkit-backdrop-filter: var(--sn-blur);
+        box-shadow: inset 0 1px 0 var(--sn-glass-hi), 0 10px 24px -14px rgba(0, 0, 0, 0.7);
+        color: var(--sn-text);
+        font-size: 13.5px;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: transform 0.15s ease, background 0.2s ease;
+      }
+      :host([dir="rtl"]) .pulse-chip {
+        padding: 0 6px 0 14px;
+      }
+      .pulse-chip:active {
+        transform: scale(0.95);
+      }
+      .pulse-chip:disabled {
+        cursor: default;
+      }
+      .pulse-chip .pi {
+        display: grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.14);
+      }
+      .pulse-chip.warm .pi {
+        background: linear-gradient(145deg, #ffe2a8, #ffb347);
+        color: #3a2400;
+        box-shadow: 0 0 14px rgba(255, 190, 90, 0.55);
+      }
+      .pulse-chip.ok .pi {
+        background: linear-gradient(145deg, #d6fff0, var(--sn-accent-strong));
+        color: #06231a;
+      }
+      .pulse-chip.alert .pi {
+        background: linear-gradient(145deg, #ffc0b0, #ff6a4d);
+        color: #3a0a00;
+        box-shadow: 0 0 14px rgba(255, 110, 80, 0.6);
+      }
+      :host([glass]) .plan-top {
+        align-items: flex-start;
+      }
+      /* The sky behind the glass: colours for the hour, and calmer ones under cloud and rain. */
+      :host([glass]) {
+        --sky-a: radial-gradient(circle, #3f7bff 0%, #6a4bff 45%, transparent 70%);
+        --sky-b: radial-gradient(circle, #19c8a6 0%, #1f7fd6 48%, transparent 70%);
+      }
+      :host([glass][sky="dawn"]) {
+        --sn-bg: radial-gradient(120% 90% at 50% 0%, #3a2c4e 0%, #1a1730 48%, #0a0b18 100%);
+        --sky-a: radial-gradient(circle, #ff9a6b 0%, #ff6f91 45%, transparent 70%);
+        --sky-b: radial-gradient(circle, #ffd27a 0%, #7f8cff 50%, transparent 70%);
+      }
+      :host([glass][sky="day"]) {
+        --sn-bg: radial-gradient(120% 90% at 50% 0%, #24406e 0%, #13223f 48%, #080d1c 100%);
+        --sky-a: radial-gradient(circle, #5fb4ff 0%, #3f7bff 45%, transparent 70%);
+        --sky-b: radial-gradient(circle, #7ff0d2 0%, #2fa0e0 50%, transparent 70%);
+      }
+      :host([glass][sky="dusk"]) {
+        --sn-bg: radial-gradient(120% 90% at 50% 0%, #40264a 0%, #1c1430 48%, #090814 100%);
+        --sky-a: radial-gradient(circle, #ff8a5c 0%, #d9508f 45%, transparent 70%);
+        --sky-b: radial-gradient(circle, #8a6bff 0%, #3a4fd0 50%, transparent 70%);
+      }
+      :host([glass][wx="cloud"]) .bg::before,
+      :host([glass][wx="cloud"]) .bg::after,
+      :host([glass][wx="rain"]) .bg::before,
+      :host([glass][wx="rain"]) .bg::after {
+        opacity: 0.32;
+        filter: blur(110px) saturate(0.6);
+      }
+      :host([glass]) .bg::before {
+        background: var(--sky-a);
+      }
+      :host([glass]) .bg::after {
+        background: var(--sky-b);
+      }
+      :host([glass]) .bg {
+        transition: background 2s ease;
+      }
+      .rain {
+        position: absolute;
+        inset: -20% 0 0;
+        opacity: 0.16;
+        background-image: repeating-linear-gradient(100deg, transparent 0 22px, rgba(200, 225, 255, 0.9) 22px 23px, transparent 23px 61px);
+        background-size: 240px 240px;
+        animation: sn-rain 0.9s linear infinite;
+        mask-image: linear-gradient(to bottom, transparent, #000 30%, #000 70%, transparent);
+        -webkit-mask-image: linear-gradient(to bottom, transparent, #000 30%, #000 70%, transparent);
+      }
+      :host([lowfx]) .rain {
+        display: none;
+      }
+      @keyframes sn-rain {
+        to {
+          background-position: -42px 240px;
+        }
+      }
+      /* The favourites row under the plan; lifted above the plan's own buttons on narrower screens. */
+      .plan-dock {
+        position: absolute;
+        bottom: 18px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 6;
+        max-width: calc(100% - 40px);
+      }
+      @media (max-width: 1700px) {
+        .plan-dock {
+          bottom: 84px;
+        }
+      }
+      /* Soft arrivals for the glass look. */
+      :host([glass]) .pulse-time,
+      :host([glass]) .pulse-chip {
+        animation: sn-rise 0.55s cubic-bezier(0.2, 1.3, 0.4, 1) both;
+      }
+      :host([glass]) .pulse-chip:nth-child(2) {
+        animation-delay: 60ms;
+      }
+      :host([glass]) .pulse-chip:nth-child(3) {
+        animation-delay: 120ms;
+      }
+      :host([glass]) .pulse-chip:nth-child(4) {
+        animation-delay: 180ms;
+      }
+      :host([glass]) .pulse-chip:hover:not(:disabled) {
+        transform: translateY(-2px);
+      }
+      :host([glass]) .rail .ind {
+        transition: transform 0.5s cubic-bezier(0.3, 1.5, 0.5, 1), opacity 0.2s ease;
+      }
+      :host([glass]) .round,
+      :host([glass]) .pill {
+        transition: transform 0.2s cubic-bezier(0.3, 1.6, 0.5, 1), background 0.2s ease;
+      }
+      :host([glass]) .round:active,
+      :host([glass]) .pill:active {
+        transform: scale(0.92);
+      }
+      @keyframes sn-rise {
+        from {
+          opacity: 0;
+          transform: translateY(12px) scale(0.96);
+        }
+      }
+      .home-phone .pulse-chips {
+        max-width: none;
+      }
+      .home-phone .pulse-time {
+        display: none;
+      }
+      .home-phone sn-now-playing,
+      .home-phone sn-glass-nudge {
+        max-width: none;
       }
       .center {
         position: relative;

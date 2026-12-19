@@ -62,7 +62,7 @@ export interface PanelInfo {
 }
 
 export type Lang = "en" | "ar";
-export type ThemeMode = "auto" | "light" | "dark" | "purple";
+export type ThemeMode = "auto" | "light" | "dark" | "purple" | "glass";
 /** The palette actually in use once "auto" is resolved. */
 export type Palette = "light" | "dark" | "purple";
 

@@ -10,6 +10,10 @@ A Home Assistant dashboard panel: a live 3D floor plan of your home, energy, cli
 
 Integration domain: `smartnest_pro`. SmartNest Pro requires an active customer license.
 
+## What's new in 0.29.0
+
+A fourth theme, **Liquid glass** (Settings → Theme). Clear glass over a sky that follows the hour and the weather, the time and the house at a glance under the greeting (lights on, temperature, open doors, power now), coloured scene buttons, a row of favourite devices under the plan (tap to switch, hold to open), what is playing now, a gentle line when lights are left on in an empty room, and a matching resting screen. The other themes are unchanged; light-quality screens get the look without blur or motion.
+
 ## What's new in 0.17.0
 
 Completes the 50-item usability package: reviewed setup suggestions, complete room duplication, saved camera views and plan overlays, real device-state confirmation, per-screen favorites, group controls, hourly energy tariffs, usage maintenance, child mode, safer restore, and connection recovery. [دليل التحسينات الخمسين بالعربية](docs/experience-0.17.md).

@@ -154,7 +154,7 @@ add("script.good_night", "off", { friendly_name: "Good night" });
 
 const demoConfig: ProConfig = {
   version: 1,
-  settings: { home_name: "Nort Residence", language: "auto", theme: "auto", reduce_effects: false },
+  settings: { home_name: "Nort Residence", language: "auto", theme: new URLSearchParams(location.search).has("glass") ? "glass" : "auto", reduce_effects: false },
   hero: {
     // Local only: the reference render isn't in the repo. Without it the demo shows the "add a picture" placeholder.
     image: "/docs/images/dashboard-floorplan-ar.jpg",

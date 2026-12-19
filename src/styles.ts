@@ -96,6 +96,37 @@ export const tokens = css`
     --sn-hero-filter: none;
     --sn-hero-fade: 72%;
   }
+  /* Liquid glass: clear glass over a deep sky with slow colour behind it. Sits on the dark palette. */
+  :host([glass]) {
+    --sn-bg: radial-gradient(120% 90% at 50% 0%, #1b2440 0%, #0d1224 48%, #05070f 100%);
+    --sn-accent: #9af0d0;
+    --sn-accent-strong: #5fe0b4;
+    --sn-accent-glow: rgba(110, 235, 195, 0.5);
+    --sn-warm: #ffc27a;
+    --sn-text-on-bg: #f5f8ff;
+    --sn-text-on-bg-dim: rgba(225, 233, 255, 0.62);
+    --sn-text: #f5f8ff;
+    --sn-text-dim: rgba(225, 233, 255, 0.66);
+    --sn-text-faint: rgba(225, 233, 255, 0.4);
+    --sn-glass: rgba(255, 255, 255, 0.075);
+    --sn-glass-strong: rgba(255, 255, 255, 0.12);
+    --sn-glass-light: rgba(255, 255, 255, 0.1);
+    --sn-glass-border: rgba(255, 255, 255, 0.2);
+    --sn-glass-hi: rgba(255, 255, 255, 0.42);
+    --sn-chip: rgba(255, 255, 255, 0.09);
+    --sn-glass-fill: linear-gradient(155deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.07) 34%, rgba(255, 255, 255, 0.04) 62%, rgba(255, 255, 255, 0.1) 100%);
+    --sn-glass-inner: inset 0 -1px 0 rgba(255, 255, 255, 0.08), inset 1px 0 0 rgba(255, 255, 255, 0.08), inset -1px 0 0 rgba(255, 255, 255, 0.05);
+    --sn-shadow: 0 24px 60px -22px rgba(0, 0, 0, 0.75), 0 2px 10px -2px rgba(0, 0, 0, 0.35);
+    --sn-blur: blur(30px) saturate(185%);
+    --sn-radius: 30px;
+    --sn-radius-sm: 20px;
+  }
+  :host([glass][lowfx]) {
+    --sn-blur: none;
+    --sn-glass: rgba(34, 42, 66, 0.92);
+    --sn-glass-strong: rgba(42, 52, 80, 0.96);
+    --sn-glass-fill: linear-gradient(155deg, rgba(62, 74, 108, 0.96), rgba(30, 38, 62, 0.96));
+  }
   :host([palette="purple"][lowfx]) {
     --sn-glass: #2c2670;
     --sn-glass-strong: #352e85;
@@ -113,12 +144,12 @@ const sharedBase = css`
   }
   .glass {
     position: relative;
-    background: var(--sn-glass);
+    background: var(--sn-glass-fill, var(--sn-glass));
     backdrop-filter: var(--sn-blur);
     -webkit-backdrop-filter: var(--sn-blur);
     border: 1px solid var(--sn-glass-border);
     border-radius: var(--sn-radius);
-    box-shadow: var(--sn-shadow), inset 0 1px 0 var(--sn-glass-hi);
+    box-shadow: var(--sn-shadow), inset 0 1px 0 var(--sn-glass-hi), var(--sn-glass-inner, 0 0 0 transparent);
     color: var(--sn-text);
   }
   .card-head {

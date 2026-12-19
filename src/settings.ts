@@ -151,7 +151,7 @@ export function generalSettings(ctx: Ctx) {
           ${selectField(c.t("language"), s.language, [["auto", c.t("lang_auto")], ["en", "English"], ["ar", "العربية"]], (v) =>
             c.update((d) => (d.settings.language = v as typeof s.language)),
           )}
-          ${selectField(c.t("theme"), s.theme, [["auto", c.t("theme_auto")], ["light", c.t("theme_light")], ["dark", c.t("theme_dark")], ["purple", c.t("theme_purple")]], (v) =>
+          ${selectField(c.t("theme"), s.theme, [["auto", c.t("theme_auto")], ["light", c.t("theme_light")], ["dark", c.t("theme_dark")], ["purple", c.t("theme_purple")], ["glass", c.t("theme_glass")]], (v) =>
             c.update((d) => (d.settings.theme = v as typeof s.theme)),
           )}
           ${selectField(c.t("default_room"), s.default_room ?? "", [["", c.t("none")], ...areas(c.hass).map((a) => [a.area_id, a.name] as [string, string])], (v) =>

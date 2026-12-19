@@ -44,8 +44,10 @@ export class SnScreensaver extends LitElement {
     const people = Object.keys(hass.states).filter((id) => id.startsWith("person.") && hass.states[id].state === "home");
     const h = this.now.getHours();
     const night = h >= 22 || h < 6;
+    const glass = this.ctx.config.settings.theme === "glass";
+    const lightsOn = glass ? Object.keys(hass.states).filter((id) => id.startsWith("light.") && hass.states[id].state === "on" && !Array.isArray(hass.states[id].attributes.entity_id)).length : 0;
     return html`<div
-      class="saver ${night ? "night" : ""}"
+      class="saver ${night ? "night" : ""} ${glass ? "glass" : ""}"
       @click=${this.wake}
     >
       <div class="content" style="transform: translate(${this.drift.x}vw, ${this.drift.y}vh)">
@@ -57,6 +59,9 @@ export class SnScreensaver extends LitElement {
               <b>${Math.round(ws.attributes.temperature)}°</b>
               <span>${t(`w_${ws.state}` as Parameters<typeof t>[0])}</span>
             </div>`
+          : nothing}
+        ${glass && lightsOn
+          ? html`<div class="lit">${lang === "ar" ? `${lightsOn} ضو شغّال` : `${lightsOn} light${lightsOn > 1 ? "s" : ""} on`}</div>`
           : nothing}
         <div class="people">
           ${people.length
@@ -164,6 +169,85 @@ export class SnScreensaver extends LitElement {
     }
     .nobody {
       opacity: 0.6;
+    }
+    /* Liquid glass look: the same resting screen over a deep sky with two slow colours, the weather in glass. */
+    .saver.glass {
+      background: radial-gradient(120% 90% at 50% 0%, #1b2440 0%, #0a0e1e 55%, #03040a 100%);
+      color: #f5f8ff;
+      overflow: hidden;
+    }
+    .saver.glass::before,
+    .saver.glass::after {
+      content: "";
+      position: absolute;
+      width: 60vw;
+      height: 60vw;
+      border-radius: 50%;
+      filter: blur(100px);
+      opacity: 0.42;
+    }
+    .saver.glass::before {
+      top: -25vw;
+      left: -15vw;
+      background: radial-gradient(circle, #3f7bff, #6a4bff 45%, transparent 70%);
+      animation: sv-a 50s ease-in-out infinite alternate;
+    }
+    .saver.glass::after {
+      bottom: -28vw;
+      right: -15vw;
+      background: radial-gradient(circle, #19c8a6, #1f7fd6 48%, transparent 70%);
+      animation: sv-b 62s ease-in-out infinite alternate;
+    }
+    .saver.glass.night::before,
+    .saver.glass.night::after {
+      opacity: 0.2;
+    }
+    .saver.glass .content {
+      position: relative;
+      z-index: 1;
+    }
+    .saver.glass .clock {
+      font-weight: 100;
+      letter-spacing: -0.04em;
+      background: linear-gradient(180deg, #fff 20%, #a9c4ff 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .saver.glass .weather,
+    .saver.glass .lit {
+      padding: 10px 20px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: linear-gradient(155deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.05));
+      backdrop-filter: blur(24px) saturate(180%);
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
+    }
+    .lit {
+      font-size: 15px;
+      color: #ffd9a0;
+    }
+    .saver.glass .person img,
+    .saver.glass .initial {
+      border-color: rgba(154, 240, 208, 0.75);
+      box-shadow: 0 0 22px rgba(110, 235, 195, 0.35);
+    }
+    @keyframes sv-a {
+      to {
+        transform: translate(16vw, 12vh) scale(1.15);
+      }
+    }
+    @keyframes sv-b {
+      to {
+        transform: translate(-14vw, -12vh) scale(1.2);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .saver.glass::before,
+      .saver.glass::after {
+        animation: none;
+      }
     }
   `;
 }
