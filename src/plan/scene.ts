@@ -34,6 +34,9 @@ const PALETTES: Record<Palette, Colors> = {
   dark: { floor: "#3a3530", wallSide: "#4d4740", wallTop: "#6e665d", base: "#1c1a18", sky: "#d8d0c6", ground: "#2a2622", sun: 1.0, hemi: 1.2 },
   purple: { floor: "#3d3680", wallSide: "#4a42a0", wallTop: "#8076e0", base: "#1e1a4c", sky: "#c9c2ff", ground: "#2a2466", sun: 1.0, hemi: 1.4 },
 };
+/** The liquid glass look at night: pale plaster walls and stone floors under blue moonlight, like an architect's model. */
+const GLASS: Colors = { floor: "#8e96a8", wallSide: "#6f7b98", wallTop: "#c3cde3", base: "#141a2a", sky: "#8fa8ee", ground: "#1b2236", sun: 1.0, hemi: 1.2 };
+const MOON = new THREE.Color("#8fb0ff");
 const COOL = new THREE.Color("#6fa8ff");
 const WARM = new THREE.Color("#ff9a5c");
 const AMBER = new THREE.Color("#ffb347");
@@ -179,9 +182,7 @@ export class PlanScene {
       pm.dispose();
     }
     this.scene.environment = want ? this.envMap! : null;
-    this.scene.environmentIntensity = this.dark ? 0.24 : 1;
-    this.renderer.toneMapping = want ? THREE.NeutralToneMapping : THREE.NoToneMapping;
-    this.renderer.toneMappingExposure = 1;
+    this.applyTone();
     this.sunKey = "";
     this.setPalette(this.palette);
     this.scene.traverse((o) => {
@@ -195,11 +196,11 @@ export class PlanScene {
   /** The environment light already brightens everything in the realistic look, so the plain lights step back. */
   private get ambientScale() {
     // Light-quality screens have no room lamps and no environment light, so the dark look must leave them more.
-    return (this.realistic ? 0.45 : 1) * (this.dark ? (this.lightQuality ? 3.4 : 0.35) : 1);
+    return (this.realistic ? 0.45 : 1) * (this.dark ? (this.lightQuality ? 3.4 : this.glassLook ? 0.55 : 0.35) : 1);
   }
 
   private get sunScale() {
-    return (this.realistic ? 1.6 : 1) * (this.dark ? (this.lightQuality ? 2.4 : 0.2) : 1);
+    return (this.realistic ? 1.6 : 1) * (this.dark ? (this.lightQuality ? 2.4 : this.glassLook ? 0.55 : 0.2) : 1);
   }
 
   /** The dark look: the house goes dim and a room is lit only while its lights are on. */
@@ -210,7 +211,7 @@ export class PlanScene {
   setDark(on: boolean): boolean {
     if (on === this.dark) return false;
     this.dark = on;
-    this.scene.environmentIntensity = on ? 0.24 : 1;
+    this.applyTone();
     this.sunKey = "";
     this.setPalette(this.palette);
     this.followSun(this.lastSun);
@@ -288,6 +289,8 @@ export class PlanScene {
     const low = 1 - THREE.MathUtils.clamp(elevation / 25, 0, 1);
     const warm = new THREE.Color("#ffb27a");
     this.sun.color.set("#ffffff").lerp(warm, low * day);
+    // Glass look: once the sun is down the one light left is the moon, cool and from the same side.
+    if (this.glassLook && this.dark) this.sun.color.lerp(MOON, 1 - day);
     this.sun.intensity = this.colors.sun * (0.25 + 0.75 * day) * this.sunScale;
     this.hemi.intensity = this.colors.hemi * (0.55 + 0.45 * day) * this.ambientScale;
     if (Number.isFinite(azimuth)) {
@@ -300,10 +303,31 @@ export class PlanScene {
     this.render();
   }
 
+  /** The liquid glass look: its own colours, moonlight at night, softer lamps. True when it changed (rebuild). */
+  private glassLook = false;
+  setGlassLook(on: boolean): boolean {
+    if (on === this.glassLook) return false;
+    this.glassLook = on;
+    this.sun.shadow.mapSize.set(on ? 2048 : 1024, on ? 2048 : 1024);
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null as unknown as THREE.WebGLRenderTarget;
+    this.applyTone();
+    this.setPalette(this.palette);
+    this.followSun(this.lastSun);
+    this.render();
+    return true;
+  }
+
+  private applyTone() {
+    this.renderer.toneMapping = this.realistic ? (this.glassLook ? THREE.ACESFilmicToneMapping : THREE.NeutralToneMapping) : THREE.NoToneMapping;
+    this.renderer.toneMappingExposure = this.realistic && this.glassLook ? 0.95 : 1;
+    this.scene.environmentIntensity = this.dark ? (this.glassLook ? 0.2 : 0.24) : 1;
+  }
+
   setPalette(p: Palette) {
     this.sunKey = "";
     this.palette = p;
-    this.colors = PALETTES[p];
+    this.colors = this.glassLook ? GLASS : PALETTES[p];
     this.hemi.color.set(this.colors.sky);
     this.hemi.groundColor.set(this.colors.ground);
     this.hemi.intensity = this.colors.hemi * this.ambientScale;
@@ -442,7 +466,8 @@ export class PlanScene {
     const c = this.colors;
 
     // A slab under the whole floor, a little bigger than the rooms, so the plan reads as one model.
-    if (floor.rooms.length) {
+    // Glass look: no slab, the house stands on its own floors over the glass.
+    if (floor.rooms.length && !this.glassLook) {
       const slab = new THREE.Mesh(
         new THREE.BoxGeometry(b.w + 0.6, 0.18, b.h + 0.6),
         new THREE.MeshStandardMaterial({ color: c.base, roughness: 0.95 }),
@@ -459,7 +484,7 @@ export class PlanScene {
       const base = new THREE.Color(c.floor);
       if (r.finish || this.realistic) {
         base.set(spec.color);
-        if (this.palette !== "light") base.multiplyScalar(0.55);
+        if (this.palette !== "light") base.multiplyScalar(this.glassLook ? 0.7 : 0.55);
       }
       const pts = roomPts(r);
       const shape = new THREE.Shape(pts.map((p) => new THREE.Vector2(p.x, p.y)));
@@ -598,20 +623,23 @@ export class PlanScene {
       else if (mark === "dim") col.multiplyScalar(0.72);
       else if (mark === "alert") col.lerp(ALERT_FLOOR, 0.45);
       const lightCol = live.light ? new THREE.Color().setRGB(live.light.rgb[0] / 255, live.light.rgb[1] / 255, live.light.rgb[2] / 255, THREE.SRGBColorSpace) : undefined;
+      // Glass look: a plain white bulb reads as warm house light, not daylight.
+      if (lightCol && this.glassLook && this.dark && Math.min(lightCol.r, lightCol.g, lightCol.b) > 0.8) lightCol.set("#ffbf78");
       // Dark look: unlit rooms sink into shadow; lit ones keep their colour, warmed by the light, by its brightness.
       if (this.dark) {
-        if (live.light && lightCol) col.lerp(lightCol, 0.12).multiplyScalar(0.55 + 0.45 * live.light.level);
-        else col.multiplyScalar(this.lightQuality ? 1.8 : 0.5);
+        if (live.light && lightCol) col.lerp(lightCol, this.glassLook ? 0.22 : 0.12).multiplyScalar(0.55 + 0.45 * live.light.level);
+        else col.multiplyScalar(this.lightQuality ? 1.8 : this.glassLook ? 0.62 : 0.5);
       }
       m.floor.material.color.copy(col);
       if (m.lamp) {
-        m.lamp.intensity = live.light ? (this.realistic ? 5 : 3.5) * (0.35 + 0.65 * live.light.level) : 0;
+        m.lamp.intensity = live.light ? (this.glassLook ? 3.4 : this.realistic ? 5 : 3.5) * (0.35 + 0.65 * live.light.level) : 0;
         if (lightCol) m.lamp.color.copy(lightCol);
+
       }
       if (live.light && lightCol) {
         m.pool.visible = true;
         m.pool.material.color.copy(lightCol);
-        m.pool.material.opacity = this.dark ? 0.35 + 0.6 * live.light.level : 0.18 + 0.6 * live.light.level;
+        m.pool.material.opacity = this.dark ? (this.glassLook ? 0.05 + 0.1 * live.light.level : 0.35 + 0.6 * live.light.level) : 0.18 + 0.6 * live.light.level;
       } else {
         m.pool.visible = false;
       }

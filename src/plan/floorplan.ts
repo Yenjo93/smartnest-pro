@@ -332,6 +332,9 @@ export class SnFloorplan extends LitElement {
     if (!scene || !floor) return;
     scene.setQuality(this.lightQuality);
     // The realistic look swaps real models in while building, so a change rebuilds the plan.
+    const glass = this.ctx.config.settings.theme === "glass";
+    this.toggleAttribute("glass", glass);
+    if (scene.setGlassLook(glass && !this.pick)) this.builtKey = "";
     if (scene.setRealistic(this.ctx.config.settings.plan_style === "realistic" && !this.pick)) this.builtKey = "";
     // The dark look, always or only after sunset; never in the robot's room picker.
     const darkSetting = this.ctx.config.settings.plan_dark ?? "off";
@@ -2161,6 +2164,19 @@ export class SnFloorplan extends LitElement {
         inset-inline-end: 12px;
         display: flex;
         gap: 8px;
+      }
+      /* Liquid glass look: the plan's buttons stand in a column on the left, clear of the favourites row. */
+      :host([glass]:not([pick])) .tools {
+        flex-direction: column;
+        flex-wrap: wrap-reverse;
+        top: 50%;
+        bottom: auto;
+        inset-inline-end: auto;
+        left: 12px;
+        right: auto;
+        align-items: center;
+        transform: translateY(-50%);
+        max-height: calc(100% - 150px);
       }
       .tool {
         display: inline-flex;

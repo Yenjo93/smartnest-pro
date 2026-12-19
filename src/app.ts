@@ -1500,11 +1500,6 @@ export class SmartNestProPanel extends LitElement {
         z-index: 6;
         max-width: calc(100% - 40px);
       }
-      @media (max-width: 1700px) {
-        .plan-dock {
-          bottom: 84px;
-        }
-      }
       /* Soft arrivals for the glass look. */
       :host([glass]) .pulse-time,
       :host([glass]) .pulse-chip {
