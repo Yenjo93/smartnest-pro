@@ -10,6 +10,10 @@ A Home Assistant dashboard panel: a live 3D floor plan of your home, energy, cli
 
 Integration domain: `smartnest_pro`. SmartNest Pro requires an active customer license.
 
+## What's new in 0.32.1
+
+Phones and other light screens can show the **lifelike model** too: the Lifelike / Simple button is there now, and the model comes on once someone asks for it on that screen. Without that, a light screen keeps the simple plan.
+
 ## What's new in 0.32.0
 
 The lifelike model is **touched itself**: a tap on a lamp, a light strip's furniture or any light's place switches it, a tap on an air conditioner, a washer or a window opens its controls, and a hold opens the controls of anything. A short ring shows where the touch landed. Which part works which device is listed in `plan.floors[].model.objects` (mesh name and entity); lights with a `pos` and the windows answer without being listed. It works with the icons hidden.

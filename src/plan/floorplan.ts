@@ -263,7 +263,9 @@ export class SnFloorplan extends LitElement {
   private get bakedActive(): boolean {
     const m = this.floor?.model;
     if (!m?.glb || m.enabled === false || this.bakedMode === false) return false;
-    return !lightweight(this.ctx.config) && !this.ctx.editing && !this.arranging && !this.pick;
+    // A phone or another light screen shows the simple plan until someone asks for the lifelike model there.
+    if (lightweight(this.ctx.config) && this.bakedMode !== true) return false;
+    return !this.ctx.editing && !this.arranging && !this.pick;
   }
 
   private get photoActive(): boolean {
@@ -351,7 +353,8 @@ export class SnFloorplan extends LitElement {
     const scene = this.scene;
     const floor = this.floor;
     if (!scene || !floor) return;
-    scene.setQuality(this.lightQuality);
+    // The lifelike model has its light baked in, so a light screen that asked for it can draw it sharp.
+    scene.setQuality(this.lightQuality && !this.bakedActive);
     // The realistic look swaps real models in while building, so a change rebuilds the plan.
     const glass = this.ctx.config.settings.theme === "glass";
     this.toggleAttribute("glass", glass);
@@ -1295,7 +1298,7 @@ export class SnFloorplan extends LitElement {
             : nothing}`
         : nothing}
       <div class="ui tools">
-        ${floor.model?.glb && floor.model.enabled !== false && !this.pick && !editing && !lightweight(config)
+        ${floor.model?.glb && floor.model.enabled !== false && !this.pick && !editing
           ? html`<button class="tool wide ${this.bakedActive ? "on" : ""}" aria-pressed=${this.bakedActive} title=${this.text("المجسّم الواقعي أو المخطط البسيط", "Lifelike model or simple plan")} @click=${() => { this.bakedMode = !this.bakedActive; writePref("sn-plan-baked", this.bakedMode ? "1" : "0"); }}>
               ${icon(mdiImageOutline, 17)}${this.bakedActive ? this.text("واقعي", "Lifelike") : this.text("بسيط", "Simple")}
             </button>`
