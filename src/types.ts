@@ -127,6 +127,8 @@ export interface ProConfig {
     /** The open view: the walls nearest the camera are left out and the plan stays clear of the scene bar, like a
      * model with its front taken off. Whoever switches the front walls on a screen keeps their own choice there. */
     plan_open?: boolean;
+    /** False: nothing is laid over the plan (device icons, marks, chips, room names) unless a screen chose otherwise with the map-pin button. */
+    plan_icons?: boolean;
     font_scale?: number;
     high_contrast?: boolean;
     /** Kiosk mode PIN: needed to edit or leave kiosk mode on a device that has it on. */

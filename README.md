@@ -10,6 +10,10 @@ A Home Assistant dashboard panel: a live 3D floor plan of your home, energy, cli
 
 Integration domain: `smartnest_pro`. SmartNest Pro requires an active customer license.
 
+## What's new in 0.31.3
+
+A home can go without icons on every screen: `settings.plan_icons: false` in the layout hides what is laid over the plan by default. A screen's own choice with the map-pin button still wins.
+
 ## What's new in 0.31.2
 
 Turning the lifelike model is **smooth**: the icons, marks and room names laid over it are hidden while it is being moved and come back when it rests, instead of being laid out again on every frame. A new button beside the plan (the map pin) **hides everything laid over the plan** for a clean view of the home; it is remembered per screen.

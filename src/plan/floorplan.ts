@@ -150,7 +150,11 @@ export class SnFloorplan extends LitElement {
   @state() private heatmap = readPref("sn-plan-heatmap") === "1";
   @state() private statusMarks = readPref("sn-plan-status-marks") !== "0";
   /** Nothing laid over the plan: no device icons, marks, chips or room names. Kept per screen. */
-  @state() private bare = readPref("sn-plan-bare") === "1";
+  @state() private barePref: boolean | undefined = readPref("sn-plan-bare") === null ? undefined : readPref("sn-plan-bare") === "1";
+  /** The screen's own choice wins; without one, the layout's `settings.plan_icons` decides. */
+  private get bare(): boolean {
+    return this.barePref ?? this.ctx.config.settings.plan_icons === false;
+  }
   /** The lifelike model is being moved: what lies over it is hidden and not laid out again until it rests. */
   private sceneMoving = false;
   @state() private powerLabels = readPref("sn-plan-power-labels") === "1";
@@ -1234,7 +1238,7 @@ export class SnFloorplan extends LitElement {
             </button>`
           : nothing}
         ${!this.pick && !editing && !this.arranging
-          ? html`<button class="tool ${this.bare ? "on" : ""}" aria-pressed=${this.bare} aria-label=${this.text("إخفاء الأيقونات", "Hide the icons")} title=${this.bare ? this.text("إظهار الأيقونات على المخطط", "Show the icons on the plan") : this.text("إخفاء الأيقونات عن المخطط", "Hide the icons on the plan")} @click=${() => { this.bare = !this.bare; this.ring = undefined; writePref("sn-plan-bare", this.bare ? "1" : "0"); }}>
+          ? html`<button class="tool ${this.bare ? "on" : ""}" aria-pressed=${this.bare} aria-label=${this.text("إخفاء الأيقونات", "Hide the icons")} title=${this.bare ? this.text("إظهار الأيقونات على المخطط", "Show the icons on the plan") : this.text("إخفاء الأيقونات عن المخطط", "Hide the icons on the plan")} @click=${() => { this.barePref = !this.bare; this.ring = undefined; writePref("sn-plan-bare", this.barePref ? "1" : "0"); }}>
               ${icon(this.bare ? mdiMapMarkerOffOutline : mdiMapMarkerOutline, 20)}
             </button>`
           : nothing}
