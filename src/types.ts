@@ -385,6 +385,13 @@ export interface PlanModel {
    * window (in the order of `windows`) for the sky coming in through it. Four channels to a picture.
    */
   day?: { packs: string[]; gain?: number };
+  /**
+   * Parts of the model that work a device when touched: a part whose mesh name starts with `mesh` (spaces and case
+   * don't matter). A tap switches a light or a switch and opens the controls of anything else; `tap` overrides
+   * that. A hold always opens the controls, of `hold` when given (the TV behind the light strip a tap switches).
+   * Lights with a `pos` answer a touch near them without being listed here, and so do the windows.
+   */
+  objects?: { mesh: string; entity: string; tap?: "toggle" | "open"; hold?: string }[];
   /** Off without removing the files. Defaults to on. */
   enabled?: boolean;
 }

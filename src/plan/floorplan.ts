@@ -468,7 +468,21 @@ export class SnFloorplan extends LitElement {
           this.gesture.piece = { id: on.id, dx: pos.x - p.x, dy: pos.y - p.y, x: pos.x, y: pos.y };
         }
       }
-      const hit = !this.ctx.editing && !this.pick && this.scene ? this.pickAt(e) : undefined;
+      // The lifelike model: holding a lamp, a window or another working part opens its controls. It comes before the
+      // linked furniture of the drawn plan, which is not shown here but can still be hit.
+      const part = !this.ctx.editing && !this.pick ? this.bakedTarget(e) : undefined;
+      const hit = !part && !this.ctx.editing && !this.pick && this.scene ? this.pickAt(e) : undefined;
+      if (part) {
+        const g = this.gesture;
+        g.hold = window.setTimeout(() => {
+          if (g.moved) return;
+          g.held = true;
+          navigator.vibrate?.(10);
+          this.showPulse(e);
+          this.ringAt = { x: part.x, y: part.y };
+          void this.openRing(part.hold ?? part.entity);
+        }, 450);
+      }
       if (hit?.entity) {
         const g = this.gesture;
         g.hold = window.setTimeout(() => {
@@ -759,6 +773,49 @@ export class SnFloorplan extends LitElement {
     </div>`;
   }
 
+  /**
+   * What a touch on the lifelike model works: a part listed in `model.objects`, a window, or the light whose place
+   * is nearest to where the model was hit. `open` means the touch opens the controls instead of switching.
+   */
+  private bakedTarget(e: PointerEvent): { entity: string; x: number; y: number; open: boolean; hold?: string } | undefined {
+    const model = this.floor?.model;
+    if (!this.bakedActive || !this.scene || !model) return undefined;
+    const host = this.renderRoot.querySelector(".canvas")!.getBoundingClientRect();
+    const hit = this.scene.pickBaked(e.clientX - host.left, e.clientY - host.top);
+    if (!hit) return undefined;
+    const states = this.ctx.hass.states;
+    const at = { x: hit.x, y: hit.y };
+    const norm = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const name = norm(hit.name);
+    const part = (model.objects ?? [])
+      .filter((o) => norm(o.mesh) && name.startsWith(norm(o.mesh)) && states[o.entity])
+      .sort((a, b) => norm(b.mesh).length - norm(a.mesh).length)[0];
+    if (part) return { entity: part.entity, ...at, open: part.tap ? part.tap === "open" : !["light", "switch"].includes(domainOf(part.entity)), hold: part.hold && states[part.hold] ? part.hold : undefined };
+    for (const w of model.windows) {
+      const along = w.axis === "h" ? hit.x : hit.y;
+      const across = w.axis === "h" ? hit.y : hit.x;
+      if (states[w.entity] && along > w.a - 0.1 && along < w.b + 0.1 && Math.abs(across - w.at) < 0.5 && hit.z > w.z0 - 0.2 && hit.z < w.z1 + 0.3)
+        return { entity: w.entity, ...at, open: true };
+    }
+    let best: { entity: string; d: number } | undefined;
+    for (const c of model.channels) {
+      if (!c.pos || !states[c.entity]) continue;
+      const d = Math.hypot(c.pos[0] - hit.x, c.pos[1] - hit.y, c.pos[2] - hit.z);
+      if (d < 0.6 && (!best || d < best.d)) best = { entity: c.entity, d };
+    }
+    return best && { entity: best.entity, ...at, open: false };
+  }
+
+  /** A short ring where the model was touched, so a tap that worked is seen. */
+  @state() private pulse?: { x: number; y: number; n: number };
+  private pulseOff = 0;
+  private showPulse(e: PointerEvent) {
+    const host = this.renderRoot.querySelector(".canvas")!.getBoundingClientRect();
+    this.pulse = { x: e.clientX - host.left, y: e.clientY - host.top, n: (this.pulse?.n ?? 0) + 1 };
+    clearTimeout(this.pulseOff);
+    this.pulseOff = window.setTimeout(() => (this.pulse = undefined), 520);
+  }
+
   private pickAt(e: PointerEvent) {
     const host = this.renderRoot.querySelector(".canvas")!.getBoundingClientRect();
     return this.scene!.pickFurniture(e.clientX - host.left, e.clientY - host.top);
@@ -809,6 +866,16 @@ export class SnFloorplan extends LitElement {
       const room = roomAt(this.floor, p.x, p.y);
       if (room && (!this.pickable || this.pickable.has(room.id)))
         this.dispatchEvent(new CustomEvent("room-pick", { detail: room.id, bubbles: true, composed: true }));
+      return;
+    }
+    // The lifelike model is touched itself: a tap on a lamp lights it, on anything else that works it opens its controls.
+    const part = !this.ctx.editing ? this.bakedTarget(e) : undefined;
+    if (part) {
+      this.showPulse(e);
+      if (part.open) {
+        this.ringAt = { x: part.x, y: part.y };
+        void this.openRing(part.entity);
+      } else void toggle(this.ctx.hass, part.entity);
       return;
     }
     // A linked piece of furniture works its device: tap the AC to switch it, the lamp to light it.
@@ -1079,8 +1146,9 @@ export class SnFloorplan extends LitElement {
             ></sn-photo-plan>`
           : nothing}
       </div>
-      ${scene && !(this.bare && !this.ctx.editing && !this.arranging && !this.pick)
-        ? html`<div class="overlay ${this.sceneMoving && this.bakedActive ? "moving" : ""}">
+      ${scene && this.pulse ? html`<div class="tap-pulse" style="left:${this.pulse.x}px; top:${this.pulse.y}px"></div>` : nothing}
+      ${scene
+        ? html`<div class="overlay ${this.sceneMoving && this.bakedActive ? "moving" : ""} ${this.bare && !this.ctx.editing && !this.arranging && !this.pick ? "bare" : ""}">
             ${floor.rooms.map((r) => {
               const live = lives.get(r.id);
               if (!r.area || (config.pages.rooms?.hidden ?? []).includes(r.area)) return nothing;
@@ -1372,6 +1440,28 @@ export class SnFloorplan extends LitElement {
       }
       .overlay.moving > * {
         pointer-events: none;
+      }
+      /* No icons: only an open device bubble is left over the plan. */
+      .overlay.bare > :not(.bubble) {
+        display: none;
+      }
+      .tap-pulse {
+        position: absolute;
+        width: 56px;
+        height: 56px;
+        margin: -28px 0 0 -28px;
+        border-radius: 50%;
+        border: 2px solid rgba(255, 255, 255, 0.85);
+        box-shadow: 0 0 18px rgba(255, 255, 255, 0.45);
+        pointer-events: none;
+        animation: tap-pulse 0.5s ease-out forwards;
+      }
+      @keyframes tap-pulse {
+        from { transform: scale(0.35); opacity: 0.95; }
+        to { transform: scale(1.25); opacity: 0; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .tap-pulse { animation-duration: 0.01s; }
       }
       .overlay > * {
         pointer-events: auto;

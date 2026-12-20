@@ -893,6 +893,22 @@ export class PlanScene {
     return pick && { id: pick.id, entity: this.pieces.get(pick.id)?.entity };
   }
 
+  /** The part of the prepared model under a pixel: its mesh name and where it was hit, in plan metres (z is up). */
+  pickBaked(px: number, py: number): { name: string; x: number; y: number; z: number } | undefined {
+    if (!this.baked) return undefined;
+    const ndc = new THREE.Vector2((px / this.size.w) * 2 - 1, -(py / this.size.h) * 2 + 1);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, this.camera);
+    for (const hit of ray.intersectObject(this.baked.group, true)) {
+      const mesh = hit.object as THREE.Mesh;
+      // An outer wall that stepped aside is not in the way of what stands behind it.
+      const mat = mesh.material as THREE.Material;
+      if (!mesh.visible || (mat.transparent && mat.opacity < 0.5)) continue;
+      return { name: mesh.name, x: hit.point.x, y: hit.point.z, z: hit.point.y };
+    }
+    return undefined;
+  }
+
   /** Where a piece stands, in plan metres. */
   piecePos(id: string) {
     const p = this.pieces.get(id);
