@@ -107,9 +107,12 @@ export class BakedHome {
       uniforms.dayTint = { value: this.dayTint };
       uniforms.dayFill = this.dayFill;
     }
+    // Each picture is read once and then split into its four lights: one read per light made dragging stutter.
     let sum = "";
-    for (let i = 0; i < n; i++) sum += `{ float v = texture2D(packs[${Math.floor(i / 4)}], vMapUv).${"rgba"[i % 4]}; lit += mix_[${i}] * (v * v * range_); }\n`;
-    for (let i = 0; i < dayN; i++) sum += `{ float v = texture2D(dayPacks[${Math.floor(i / 4)}], vMapUv).${"rgba"[i % 4]}; lit += dayTint * (day_[${i}] * v * v * range_); }\n`;
+    for (let p = 0; p < model.packs.length; p++) sum += `vec4 pk${p} = texture2D(packs[${p}], vMapUv);\n`;
+    for (let p = 0; p < dayPacks.length; p++) sum += `vec4 dk${p} = texture2D(dayPacks[${p}], vMapUv);\n`;
+    for (let i = 0; i < n; i++) sum += `{ float v = pk${Math.floor(i / 4)}.${"rgba"[i % 4]}; lit += mix_[${i}] * (v * v * range_); }\n`;
+    for (let i = 0; i < dayN; i++) sum += `{ float v = dk${Math.floor(i / 4)}.${"rgba"[i % 4]}; lit += dayTint * (day_[${i}] * v * v * range_); }\n`;
     const dayDecl = dayN ? `uniform sampler2D dayPacks[${dayPacks.length}]; uniform float day_[${dayN}]; uniform vec3 dayTint; uniform float dayFill;` : "";
     if (dayN) sum += "lit += dayTint * dayFill;\n";
     const material = () => {
@@ -120,7 +123,7 @@ export class BakedHome {
           .replace("#include <map_pars_fragment>", `#include <map_pars_fragment>\nuniform sampler2D baseMap; uniform sampler2D packs[${model.packs.length}]; uniform vec3 mix_[${n}]; uniform float range_; uniform float night_; ${dayDecl}`)
           .replace("#include <map_fragment>", `vec4 alb = texture2D(map, vMapUv); vec3 b = texture2D(baseMap, vMapUv).rgb; vec3 lit = b * b * range_ * night_;\n${sum} diffuseColor.rgb *= alb.rgb * lit;`);
       };
-      m.customProgramCacheKey = () => `sn-baked-${n}-${model.packs.length}-${dayN}`;
+      m.customProgramCacheKey = () => `sn-baked2-${n}-${model.packs.length}-${dayN}`;
       this.materials.push(m);
       return m;
     };

@@ -10,6 +10,10 @@ A Home Assistant dashboard panel: a live 3D floor plan of your home, energy, cli
 
 Integration domain: `smartnest_pro`. SmartNest Pro requires an active customer license.
 
+## What's new in 0.31.1
+
+The lifelike model is lighter to draw: each light picture is read once instead of once per light, so turning and tilting it is smoother, most of all on wall tablets and phones. On a screen that still can't keep up, the model is drawn a little softer while it is being moved and sharp again as soon as it rests. The picture at rest is unchanged.
+
 ## What's new in 0.31.0
 
 The lifelike model has **daylight**: by day the sky lights the outside of the house and comes in through each window, less as that window's shutter comes down, warm while the sun is low. Lights of the model that have no piece or mark of their own (LED strips) get a small mark where they shine: a tap switches one, a hold opens its controls.

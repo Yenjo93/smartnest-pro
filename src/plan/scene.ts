@@ -154,6 +154,7 @@ export class PlanScene {
     this.palette = palette;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    for (const type of ["pointerdown", "pointerup", "pointercancel", "blur"] as const) window.addEventListener(type, this.onHold, true);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = shadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -369,6 +370,7 @@ export class PlanScene {
   }
 
   private placeCamera() {
+    this.easeWhileMoving();
     const d = 60;
     const off = new THREE.Vector3(
       Math.sin(this.azimuth) * Math.cos(this.elevation) * d,
@@ -958,6 +960,11 @@ export class PlanScene {
     this.bakedKey = key;
     this.baked?.dispose();
     this.baked = undefined;
+    clearTimeout(this.sharpen);
+    if (this.coarse) {
+      this.coarse = false;
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.lightQuality ? 1 : 2));
+    }
     if (model) {
       this.baked = new BakedHome(model, () => this.render());
       this.scene.add(this.baked.group);
@@ -974,8 +981,66 @@ export class PlanScene {
   /** One frame. The baked model eases its lights, shutters and walls, and asks for another frame while it moves. */
   private draw() {
     const moving = this.baked?.tick(this.camera, this.target) ?? false;
+    // How far apart the frames of a movement are: only a screen that falls under about 22 a second is helped by
+    // the lighter picture; on a fast one the change of size would itself be a hitch.
+    const start = performance.now();
+    if (this.movedSinceDraw) {
+      const gap = start - this.lastDrawStart;
+      this.slowFrames = gap > 45 && gap < 1500 ? this.slowFrames + 1 : 0;
+    }
+    this.lastDrawStart = start;
     this.renderer.render(this.scene, this.camera);
+    this.lastDrawEnd = performance.now();
+    // A slow screen needs longer than the wait below for one frame: count the wait from the end of that frame.
+    if (this.coarse && this.movedSinceDraw) this.sharpenSoon();
+    this.movedSinceDraw = false;
     if (moving) this.render();
+  }
+
+  private lastMove = 0;
+  private lastDrawEnd = 0;
+  private lastDrawStart = 0;
+  private slowFrames = 0;
+  private movedSinceDraw = false;
+  private sharpen = 0;
+  private coarse = false;
+
+  /**
+   * The prepared model is heavy per pixel. While the view is being moved (drag, pinch, wheel, a turn) it is drawn at
+   * one screen pixel per pixel, but only on a screen that can't keep up at full sharpness; 300 ms after the last
+   * step it is drawn again at full sharpness.
+   */
+  private easeWhileMoving() {
+    if (!this.baked) return;
+    if (Math.min(window.devicePixelRatio, this.lightQuality ? 1 : 2) <= 1) return;
+    const now = performance.now();
+    // On a slow screen the steps of one drag arrive a whole frame apart, so the end of the last frame counts too.
+    const again = now - Math.max(this.lastMove, this.movedSinceDraw ? 0 : this.lastDrawEnd) < 300 && this.lastMove > 0;
+    const first = now - this.lastMove > 1500;
+    this.lastMove = now;
+    this.movedSinceDraw = true;
+    if (first) this.slowFrames = 0;
+    if (!this.coarse && (!again || first || this.slowFrames < 2)) return;
+    if (!this.coarse) {
+      this.coarse = true;
+      this.renderer.setPixelRatio(1);
+    }
+    this.sharpenSoon();
+  }
+
+  private held = false;
+  private onHold = (e: Event) => { this.held = e.type === "pointerdown"; };
+
+  private sharpenSoon() {
+    clearTimeout(this.sharpen);
+    this.sharpen = window.setTimeout(() => {
+      // A finger resting on the model mid-drag: stay light until it lets go, a sharp frame there would stall the drag.
+      // Only while it still moves now and then: a missed release must not leave the picture soft.
+      if (this.held && performance.now() - this.lastMove < 1500) return this.sharpenSoon();
+      this.coarse = false;
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.lightQuality ? 1 : 2));
+      this.render();
+    }, 300);
   }
 
   setPhotoOnly(on: boolean) {
@@ -1141,6 +1206,8 @@ export class PlanScene {
 
   dispose() {
     this.baked?.dispose();
+    clearTimeout(this.sharpen);
+    for (const type of ["pointerdown", "pointerup", "pointercancel", "blur"] as const) window.removeEventListener(type, this.onHold, true);
     cancelAnimationFrame(this.frame);
     cancelAnimationFrame(this.anim);
     cancelAnimationFrame(this.tween);
