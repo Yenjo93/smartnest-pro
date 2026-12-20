@@ -10,6 +10,10 @@ A Home Assistant dashboard panel: a live 3D floor plan of your home, energy, cli
 
 Integration domain: `smartnest_pro`. SmartNest Pro requires an active customer license.
 
+## What's new in 0.31.2
+
+Turning the lifelike model is **smooth**: the icons, marks and room names laid over it are hidden while it is being moved and come back when it rests, instead of being laid out again on every frame. A new button beside the plan (the map pin) **hides everything laid over the plan** for a clean view of the home; it is remembered per screen.
+
 ## What's new in 0.31.1
 
 The lifelike model is lighter to draw: each light picture is read once instead of once per light, so turning and tilting it is smoother, most of all on wall tablets and phones. On a screen that still can't keep up, the model is drawn a little softer while it is being moved and sharp again as soon as it rests. The picture at rest is unchanged.

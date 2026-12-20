@@ -960,11 +960,7 @@ export class PlanScene {
     this.bakedKey = key;
     this.baked?.dispose();
     this.baked = undefined;
-    clearTimeout(this.sharpen);
-    if (this.coarse) {
-      this.coarse = false;
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.lightQuality ? 1 : 2));
-    }
+    this.endMotion();
     if (model) {
       this.baked = new BakedHome(model, () => this.render());
       this.scene.add(this.baked.group);
@@ -992,7 +988,7 @@ export class PlanScene {
     this.renderer.render(this.scene, this.camera);
     this.lastDrawEnd = performance.now();
     // A slow screen needs longer than the wait below for one frame: count the wait from the end of that frame.
-    if (this.coarse && this.movedSinceDraw) this.sharpenSoon();
+    if (this.inMotion && this.movedSinceDraw) this.restSoon();
     this.movedSinceDraw = false;
     if (moving) this.render();
   }
@@ -1004,15 +1000,18 @@ export class PlanScene {
   private movedSinceDraw = false;
   private sharpen = 0;
   private coarse = false;
+  private inMotion = false;
+
+  /** Told when the prepared model starts being moved (drag, pinch, wheel, a turn) and when it has come to rest. */
+  onMotion?: (moving: boolean) => void;
 
   /**
-   * The prepared model is heavy per pixel. While the view is being moved (drag, pinch, wheel, a turn) it is drawn at
-   * one screen pixel per pixel, but only on a screen that can't keep up at full sharpness; 300 ms after the last
-   * step it is drawn again at full sharpness.
+   * Follows a movement of the prepared model: from its second step until 300 ms after its last one. The page hides
+   * what it lays over the model meanwhile. The model is heavy per pixel, so a screen that can't keep up at full
+   * sharpness draws it at one screen pixel per pixel until it rests.
    */
   private easeWhileMoving() {
     if (!this.baked) return;
-    if (Math.min(window.devicePixelRatio, this.lightQuality ? 1 : 2) <= 1) return;
     const now = performance.now();
     // On a slow screen the steps of one drag arrive a whole frame apart, so the end of the last frame counts too.
     const again = now - Math.max(this.lastMove, this.movedSinceDraw ? 0 : this.lastDrawEnd) < 300 && this.lastMove > 0;
@@ -1020,27 +1019,43 @@ export class PlanScene {
     this.lastMove = now;
     this.movedSinceDraw = true;
     if (first) this.slowFrames = 0;
-    if (!this.coarse && (!again || first || this.slowFrames < 2)) return;
-    if (!this.coarse) {
+    if (!this.inMotion) {
+      // One camera change on its own (a saved angle restored, a resize) is no movement.
+      if (!again || first) return;
+      this.inMotion = true;
+      this.onMotion?.(true);
+    }
+    if (!this.coarse && this.slowFrames >= 2 && Math.min(window.devicePixelRatio, this.lightQuality ? 1 : 2) > 1) {
       this.coarse = true;
       this.renderer.setPixelRatio(1);
     }
-    this.sharpenSoon();
+    this.restSoon();
   }
 
   private held = false;
   private onHold = (e: Event) => { this.held = e.type === "pointerdown"; };
 
-  private sharpenSoon() {
+  private restSoon() {
     clearTimeout(this.sharpen);
     this.sharpen = window.setTimeout(() => {
-      // A finger resting on the model mid-drag: stay light until it lets go, a sharp frame there would stall the drag.
+      // A finger resting on the model mid-drag: wait until it lets go, a sharp frame there would stall the drag.
       // Only while it still moves now and then: a missed release must not leave the picture soft.
-      if (this.held && performance.now() - this.lastMove < 1500) return this.sharpenSoon();
-      this.coarse = false;
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.lightQuality ? 1 : 2));
+      if (this.held && performance.now() - this.lastMove < 1500) return this.restSoon();
+      this.endMotion();
       this.render();
     }, 300);
+  }
+
+  private endMotion() {
+    clearTimeout(this.sharpen);
+    if (this.coarse) {
+      this.coarse = false;
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.lightQuality ? 1 : 2));
+    }
+    if (this.inMotion) {
+      this.inMotion = false;
+      this.onMotion?.(false);
+    }
   }
 
   setPhotoOnly(on: boolean) {

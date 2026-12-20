@@ -17,6 +17,8 @@ import {
   mdiArrowExpand,
   mdiCrosshairsGps,
   mdiEyeOutline,
+  mdiMapMarkerOffOutline,
+  mdiMapMarkerOutline,
   mdiWall,
   mdiRotateLeft,
   mdiRotateRight,
@@ -147,6 +149,10 @@ export class SnFloorplan extends LitElement {
   @state() private hideFrontWalls?: boolean = readPref("sn-plan-hide-front-walls") === null ? undefined : readPref("sn-plan-hide-front-walls") === "1";
   @state() private heatmap = readPref("sn-plan-heatmap") === "1";
   @state() private statusMarks = readPref("sn-plan-status-marks") !== "0";
+  /** Nothing laid over the plan: no device icons, marks, chips or room names. Kept per screen. */
+  @state() private bare = readPref("sn-plan-bare") === "1";
+  /** The lifelike model is being moved: what lies over it is hidden and not laid out again until it rests. */
+  private sceneMoving = false;
   @state() private powerLabels = readPref("sn-plan-power-labels") === "1";
   /** Per-screen toggle when a floor has photorealistic renders: undefined follows floor.photo.enabled (default true). */
   @state() private photoMode?: boolean = readPref("sn-plan-photo") === null ? undefined : readPref("sn-plan-photo") === "1";
@@ -300,7 +306,9 @@ export class SnFloorplan extends LitElement {
         // Real furniture models sit next to the static files: /smartnest_pro_static/models/.
         setModelBase(this.ctx.assetBase.replace(/static\/?$/, "models"));
         const scene = new PlanScene(host, this.ctx.palette, true);
-        scene.onRender = () => this.requestUpdate();
+        // Laying the icons out again on every frame of a drag is what made turning the lifelike model stutter.
+        scene.onRender = () => { if (!(this.sceneMoving && this.bakedActive)) this.requestUpdate(); };
+        scene.onMotion = (moving) => { this.sceneMoving = moving; this.requestUpdate(); };
         // TVs show what's on them on the Home plan, not in the robot's room picker.
         if (!this.pick) scene.hass = () => this.ctx.hass;
         this.scene = scene;
@@ -1067,8 +1075,8 @@ export class SnFloorplan extends LitElement {
             ></sn-photo-plan>`
           : nothing}
       </div>
-      ${scene
-        ? html`<div class="overlay">
+      ${scene && !(this.bare && !this.ctx.editing && !this.arranging && !this.pick)
+        ? html`<div class="overlay ${this.sceneMoving && this.bakedActive ? "moving" : ""}">
             ${floor.rooms.map((r) => {
               const live = lives.get(r.id);
               if (!r.area || (config.pages.rooms?.hidden ?? []).includes(r.area)) return nothing;
@@ -1225,6 +1233,11 @@ export class SnFloorplan extends LitElement {
               ${icon(mdiImageOutline, 17)}${photoOn ? this.text("واقعي", "Photo") : "3D"}
             </button>`
           : nothing}
+        ${!this.pick && !editing && !this.arranging
+          ? html`<button class="tool ${this.bare ? "on" : ""}" aria-pressed=${this.bare} aria-label=${this.text("إخفاء الأيقونات", "Hide the icons")} title=${this.bare ? this.text("إظهار الأيقونات على المخطط", "Show the icons on the plan") : this.text("إخفاء الأيقونات عن المخطط", "Hide the icons on the plan")} @click=${() => { this.bare = !this.bare; this.ring = undefined; writePref("sn-plan-bare", this.bare ? "1" : "0"); }}>
+              ${icon(this.bare ? mdiMapMarkerOffOutline : mdiMapMarkerOutline, 20)}
+            </button>`
+          : nothing}
         <button class="tool" aria-pressed=${this.isFlat} title=${this.text("تبديل عرض المخطط", "Switch plan view")} @click=${() => { this.flat = !this.isFlat; writePref("sn-plan-flat", this.flat ? "1" : "0"); this.scene?.setFlatView(this.flat); }}>${this.isFlat ? "2D" : "3D"}</button>
         ${editing && !this.pick
           ? html`<div class="walls" title=${t("wall_height")}>
@@ -1346,6 +1359,14 @@ export class SnFloorplan extends LitElement {
       .overlay {
         position: absolute;
         inset: 0;
+        pointer-events: none;
+        transition: opacity 0.16s ease;
+      }
+      .overlay.moving {
+        opacity: 0;
+        transition: none;
+      }
+      .overlay.moving > * {
         pointer-events: none;
       }
       .overlay > * {
