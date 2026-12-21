@@ -13,6 +13,8 @@ import { isNight, weatherEntity, weatherIcon } from "./weather";
 @customElement("sn-screensaver")
 export class SnScreensaver extends LitElement {
   @property({ attribute: false }) ctx!: Ctx;
+  /** Weak screens (a wall Pi): the glass background's two blurred lights stay put instead of drifting all day. */
+  @property({ type: Boolean, reflect: true }) still = false;
   @state() private now = new Date();
   @state() private drift = { x: 0, y: 0 };
   private timer?: number;
@@ -197,6 +199,10 @@ export class SnScreensaver extends LitElement {
       right: -15vw;
       background: radial-gradient(circle, #19c8a6, #1f7fd6 48%, transparent 70%);
       animation: sv-b 62s ease-in-out infinite alternate;
+    }
+    :host([still]) .saver.glass::before,
+    :host([still]) .saver.glass::after {
+      animation: none;
     }
     .saver.glass.night::before,
     .saver.glass.night::after {

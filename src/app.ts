@@ -1202,6 +1202,11 @@ export class SmartNestProPanel extends LitElement {
     this.dir = c.rtl ? "rtl" : "ltr";
     this.lang = c.lang;
 
+    // On the screensaver nothing else stays on the page. The plan's WebGL scene, its animation loop and the glass
+    // background's drifting light kept running under the clock all day and held a Raspberry Pi wall screen at 85 °C,
+    // where it throttled and its kiosk app stalled (21 Dec 2026). A tap rebuilds the page.
+    if (this.saver) return html`<sn-screensaver .ctx=${c} ?still=${lightweight(c.config)} @wake=${() => this.wake()}></sn-screensaver>`;
+
     this.navOrder = this.navItems(c).map((n) => n.page);
     if (!this.navOrder.includes(this.page)) this.page = "home";
     const page = this.renderPage(c);
@@ -1261,7 +1266,6 @@ export class SmartNestProPanel extends LitElement {
       ${this.actionState ? html`<div class="action-status" role="status"><span>${this.actionState}</span>${this.failedAction ? html`<button @click=${() => { void this.failedAction?.().catch(() => {}); }}>${c.rtl ? 'جرّب كمان' : 'Retry'}</button>` : nothing}<button class="x" aria-label=${c.rtl?'إغلاق':'Dismiss'} @click=${()=>{clearTimeout(this.actionTimer);this.actionState='';this.failedAction=undefined;}}>×</button></div>` : nothing}
       <sn-sheet .spec=${this.sheet} .ctx=${c} ?phone=${this.phone} @close=${() => (this.sheet = this.sheet?.back)}></sn-sheet>
       ${this.toastMsg ? html`<div class="toast glass">${this.toastMsg}</div>` : nothing}
-      ${this.saver ? html`<sn-screensaver .ctx=${c} @wake=${() => this.wake()}></sn-screensaver>` : nothing}
     `;
   }
 

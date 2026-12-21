@@ -10,6 +10,10 @@ A Home Assistant dashboard panel: a live 3D floor plan of your home, energy, cli
 
 Integration domain: `smartnest_pro`. SmartNest Pro requires an active customer license.
 
+## What's new in 0.32.2
+
+A wall screen **rests properly** on its screensaver: the page under the clock is taken away, so the plan's 3D scene and its animations stop until someone taps, and on light screens the screensaver's two background lights stay still. A Raspberry Pi wall screen ran at 85 °C all day before.
+
 ## What's new in 0.32.1
 
 Phones and other light screens can show the **lifelike model** too: the Lifelike / Simple button is there now, and the model comes on once someone asks for it on that screen. Without that, a light screen keeps the simple plan.
